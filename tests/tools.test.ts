@@ -78,10 +78,12 @@ describe('defineTool 与 ToolRegistry', () => {
     expect(matchPathGlob('*.md', 'docs/readme.md')).toBe(true);
     expect(matchPathGlob('src/**', 'src/a/b.ts')).toBe(true);
     expect(matchPathGlob('src/**', 'lib/a.ts')).toBe(false);
-    expect(isWithinDir('/a/b', '/a/b/c')).toBe(true);
-    expect(isWithinDir('/a/b', '/a/bc')).toBe(false);
-    expect(isWithinDir('/a/b', '/a')).toBe(false);
-    expect(resolveInputPath('x.txt', '/tmp/w')).toBe('/tmp/w/x.txt');
+    const base = path.join(os.tmpdir(), 'within', 'b');
+    expect(isWithinDir(base, path.join(base, 'c'))).toBe(true);
+    expect(isWithinDir(base, `${base}c`)).toBe(false);
+    expect(isWithinDir(base, path.dirname(base))).toBe(false);
+    const workdir = path.join(os.tmpdir(), 'w');
+    expect(resolveInputPath('x.txt', workdir)).toBe(path.join(workdir, 'x.txt'));
   });
 });
 

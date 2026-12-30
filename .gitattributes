@@ -1,0 +1,15 @@
+# Normalize line endings to LF in the repository and in working trees on every OS
+# (the Windows CI runner defaults to core.autocrlf=true, which otherwise breaks Biome).
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
