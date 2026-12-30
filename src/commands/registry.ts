@@ -159,7 +159,7 @@ export function builtinCommands(): SlashCommand[] {
     },
     {
       name: 'model',
-      description: '查看或切换模型（/model <model> 或 /model <provider>/<model>）',
+      description: '选择或切换模型（/model 打开选择列表，或 /model <provider>/<model> 直接切换）',
       usage: '[model | provider/model]',
       source: 'builtin',
       handler(ctx) {

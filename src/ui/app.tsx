@@ -19,7 +19,12 @@ import {
   type LiveState,
   LiveView,
   liveRows,
+  type ModelOption,
+  ModelPicker,
+  type ModelPickerState,
+  pickerRows,
   resultPreview,
+  type SlashCommandHint,
   StatusBar,
   statusRows,
   type TranscriptItem,
@@ -90,6 +95,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const [generation, setGeneration] = useState(0);
   const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
   const [approval, setApproval] = useState<ApprovalState | null>(null);
+  const [picker, setPicker] = useState<ModelPickerState | null>(null);
   const [busy, setBusy] = useState(false);
   const [spinnerFrame, setSpinnerFrame] = useState(0);
   const [stats, setStats] = useState<StatsState>(() => readStats(runtime));
@@ -99,6 +105,9 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   }));
   // 输入框初始高度：1 行输入 + 上下两条边框线
   const [inputRowCount, setInputRowCount] = useState(3);
+  const [commands] = useState<SlashCommandHint[]>(() =>
+    listCommands(runtime.cwd).map((c) => ({ name: c.name, description: c.description, usage: c.usage })),
+  );
 
   const busyRef = useRef(false);
   const liveRef = useRef<LiveState>(EMPTY_LIVE);
@@ -201,6 +210,65 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
       else if (ch === 'n' || key.escape) resolveApproval({ approved: false });
     },
     { isActive: approval !== null },
+  );
+
+  // ---- 模型选择器（/model）----
+  const openModelPicker = (): void => {
+    const models = runtime.profile.models?.length ? [...runtime.profile.models] : [];
+    if (!models.includes(runtime.model)) models.unshift(runtime.model);
+    const options: ModelOption[] = models.map((model) => ({
+      provider: runtime.providerName,
+      model,
+      current: model === runtime.model,
+    }));
+    const index = Math.max(
+      0,
+      options.findIndex((o) => o.current),
+    );
+    setPicker({ options, index });
+  };
+
+  const chooseModel = (opt: ModelOption): void => {
+    setPicker(null);
+    try {
+      const resolved = runtime.switchModel(opt.provider, opt.model);
+      refreshStats();
+      pushItem({
+        id: nextId(),
+        kind: 'system',
+        level: 'info',
+        text: t('tui.modelSwitched', {
+          provider: resolved.providerName,
+          model: resolved.model,
+          window: resolved.contextWindow,
+          maxTokens: resolved.maxTokens,
+        }),
+      });
+    } catch (err) {
+      pushItem({
+        id: nextId(),
+        kind: 'system',
+        level: 'error',
+        text: t('tui.modelSwitchFailed', { error: errorMessage(err) }),
+      });
+    }
+  };
+
+  useInput(
+    (input, key) => {
+      if (!picker) return;
+      if (key.upArrow) {
+        setPicker((p) => (p ? { ...p, index: (p.index - 1 + p.options.length) % p.options.length } : p));
+      } else if (key.downArrow) {
+        setPicker((p) => (p ? { ...p, index: (p.index + 1) % p.options.length } : p));
+      } else if (key.return) {
+        const option = picker.options[picker.index];
+        if (option) chooseModel(option);
+      } else if (key.escape || (key.ctrl && input === 'c')) {
+        setPicker(null);
+      }
+    },
+    { isActive: picker !== null },
   );
 
   // ---- spinner ----
@@ -332,8 +400,19 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     const text = raw.trim();
     if (!text) return;
 
+    // 直接输入 exit 也退出
+    if (text.toLowerCase() === 'exit') {
+      exit();
+      return;
+    }
+
     const slash = findSlashCommand(text, runtime.cwd);
     if (slash) {
+      // /model 不带参数时打开交互式模型选择列表
+      if (slash.command.name === 'model' && !slash.args.trim()) {
+        openModelPicker();
+        return;
+      }
       let result: CommandResult | undefined;
       busyRef.current = true;
       setBusy(true);
@@ -395,7 +474,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   }
   const dynamicRows =
     liveRows(live, spinnerFrame, columns) +
-    (approval ? approvalRows(approval, columns) : 1 + inputRowCount) +
+    (approval ? approvalRows(approval, columns) : pickerRows(picker, columns) + 1 + inputRowCount) +
     statusRows({ ...stats, busy, spinnerFrame }, columns);
   // 预留 1 行给 Ink 非全屏输出末尾的换行光标行
   const spacerRows = Math.max(0, termRows - staticRows - dynamicRows - 1);
@@ -410,21 +489,25 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
       {approval ? (
         <ApprovalPrompt state={approval} />
       ) : (
-        <Box marginTop={1}>
-          <InputBox
-            active={!busy}
-            busy={busy}
-            onSubmit={(text) => {
-              void processInput(text);
-            }}
-            onAbort={() => runtime.abort()}
-            onExit={() => exit()}
-            complete={completeInput}
-            placeholder={busy ? t('tui.placeholderBusy') : t('tui.placeholder')}
-            columns={columns}
-            onRowsChange={setInputRowCount}
-          />
-        </Box>
+        <>
+          {picker ? <ModelPicker state={picker} /> : null}
+          <Box marginTop={1}>
+            <InputBox
+              active={!busy && picker === null}
+              busy={busy}
+              onSubmit={(text) => {
+                void processInput(text);
+              }}
+              onAbort={() => runtime.abort()}
+              onExit={() => exit()}
+              complete={completeInput}
+              placeholder={busy ? t('tui.placeholderBusy') : t('tui.placeholder')}
+              columns={columns}
+              onRowsChange={setInputRowCount}
+              commands={commands}
+            />
+          </Box>
+        </>
       )}
       <StatusBar
         version={stats.version}

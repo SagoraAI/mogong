@@ -208,6 +208,41 @@ export function ApprovalPrompt({ state }: { state: ApprovalState }) {
   );
 }
 
+export interface ModelOption {
+  provider: string;
+  model: string;
+  current: boolean;
+}
+
+export interface ModelPickerState {
+  options: ModelOption[];
+  index: number;
+}
+
+function modelOptionText(opt: ModelOption): string {
+  return `${opt.provider}/${opt.model}${opt.current ? ` ${t('tui.modelCurrent')}` : ''}`;
+}
+
+export function ModelPicker({ state }: { state: ModelPickerState }) {
+  return (
+    <Box flexDirection="column" marginTop={1} borderStyle="round" borderColor="cyan" paddingX={1}>
+      <Text color="cyan" bold>
+        {t('tui.modelPickerTitle')}
+      </Text>
+      {state.options.map((opt, i) => {
+        const selected = i === state.index;
+        return (
+          <Text key={`${opt.provider}/${opt.model}`} color={selected ? 'cyan' : undefined} bold={selected}>
+            {selected ? '❯ ' : '  '}
+            {modelOptionText(opt)}
+          </Text>
+        );
+      })}
+      <Text dimColor>{t('tui.modelPickerHint')}</Text>
+    </Box>
+  );
+}
+
 export interface StatusBarProps {
   version: string;
   provider: string;
@@ -236,6 +271,12 @@ export function StatusBar(props: StatusBarProps) {
   );
 }
 
+export interface SlashCommandHint {
+  name: string;
+  description: string;
+  usage?: string;
+}
+
 export interface InputBoxProps {
   active: boolean;
   busy: boolean;
@@ -247,8 +288,25 @@ export interface InputBoxProps {
   placeholder?: string;
   /** 终端列数，用于估算输入框高度 */
   columns: number;
-  /** 输入框高度变化（行数，含自动换行与上下边框） */
+  /** 输入框高度变化（行数，含自动换行与命令提示） */
   onRowsChange?: (rows: number) => void;
+  /** 斜杠命令列表：输入 / 时显示匹配提示 */
+  commands?: SlashCommandHint[];
+}
+
+const SUGGESTION_MAX = 8;
+
+function matchSuggestions(value: string, commands?: SlashCommandHint[]): SlashCommandHint[] {
+  if (!commands || commands.length === 0) return [];
+  if (!value.startsWith('/') || /\s/.test(value)) return [];
+  const query = value.slice(1).toLowerCase();
+  return commands.filter((c) => c.name.toLowerCase().startsWith(query));
+}
+
+function suggestionRows(matches: SlashCommandHint[]): number {
+  if (matches.length === 0) return 0;
+  const footer = matches.length > SUGGESTION_MAX ? 1 : 0;
+  return 1 + Math.min(matches.length, SUGGESTION_MAX) + footer; // 间隔 + 列表行 + 底部提示
 }
 
 export function InputBox({
@@ -261,16 +319,21 @@ export function InputBox({
   placeholder,
   columns,
   onRowsChange,
+  commands,
 }: InputBoxProps) {
   const [value, setValue] = useState('');
   const [cursor, setCursor] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
+  const [suggestIdx, setSuggestIdx] = useState(0);
+  const [suggestDismissed, setSuggestDismissed] = useState(false);
   const chars = Array.from(value);
 
+  const suggestions = active && !suggestDismissed ? matchSuggestions(chars.join(''), commands) : [];
+  const activeIdx = suggestions.length > 0 ? Math.min(suggestIdx, suggestions.length - 1) : -1;
   const display = chars.length > 0 ? chars.join('') : (placeholder ?? '');
   // 输入框上下两条横线（边框）占 2 行
-  const rows = inputRows(display, columns) + 2;
+  const rows = inputRows(display, columns) + suggestionRows(suggestions) + 2;
   useLayoutEffect(() => {
     onRowsChange?.(rows);
   }, [rows, onRowsChange]);
@@ -278,14 +341,20 @@ export function InputBox({
   const setBuffer = (next: string[], nextCursor: number): void => {
     const nextText = next.join('');
     const nextDisplay = nextText.length > 0 ? nextText : (placeholder ?? '');
-    // 同步通知父组件输入框高度（含边框），让 spacer 在同一帧更新，避免终端滚屏
-    onRowsChange?.(inputRows(nextDisplay, columns) + 2);
+    const nextSuggestions = active ? matchSuggestions(nextText, commands) : [];
+    // 同步通知父组件输入框高度（含命令提示与边框），让 spacer 在同一帧更新，避免终端滚屏
+    onRowsChange?.(inputRows(nextDisplay, columns) + suggestionRows(nextSuggestions) + 2);
     setValue(nextText);
     setCursor(Math.max(0, Math.min(nextCursor, next.length)));
+    setSuggestIdx(0);
+    setSuggestDismissed(false);
   };
 
   useInput(
     (input, key) => {
+      const matches = active && !suggestDismissed ? matchSuggestions(chars.join(''), commands) : [];
+      const selectedIdx = matches.length > 0 ? Math.min(suggestIdx, matches.length - 1) : -1;
+
       if (key.ctrl && input === 'c') {
         if (busy) {
           onAbort();
@@ -304,10 +373,22 @@ export function InputBox({
         return;
       }
       if (key.escape) {
-        if (busy) onAbort();
+        if (busy) {
+          onAbort();
+          return;
+        }
+        if (matches.length > 0) setSuggestDismissed(true);
         return;
       }
       if (key.tab) {
+        if (matches.length > 0) {
+          const cmd = matches[selectedIdx]!;
+          const completed = `/${cmd.name} `;
+          const next = Array.from(completed);
+          setBuffer(next, next.length);
+          setHistIdx(-1);
+          return;
+        }
         const completed = complete?.(chars.join(''));
         if (completed !== undefined && completed !== chars.join('')) {
           const next = Array.from(completed);
@@ -323,6 +404,14 @@ export function InputBox({
           setBuffer(next, next.length);
           return;
         }
+        if (matches.length > 0) {
+          const text = `/${matches[selectedIdx]!.name}`;
+          setHistory((prev) => [...prev, text]);
+          setHistIdx(-1);
+          setBuffer([], 0);
+          onSubmit(text);
+          return;
+        }
         const text = chars.join('').trim();
         if (!text) return;
         setHistory((prev) => [...prev, text]);
@@ -332,6 +421,10 @@ export function InputBox({
         return;
       }
       if (key.upArrow) {
+        if (matches.length > 0) {
+          setSuggestIdx((selectedIdx - 1 + matches.length) % matches.length);
+          return;
+        }
         if (history.length === 0) return;
         const nextIdx = histIdx === -1 ? history.length - 1 : Math.max(0, histIdx - 1);
         setHistIdx(nextIdx);
@@ -340,6 +433,10 @@ export function InputBox({
         return;
       }
       if (key.downArrow) {
+        if (matches.length > 0) {
+          setSuggestIdx((selectedIdx + 1) % matches.length);
+          return;
+        }
         if (histIdx === -1) return;
         const nextIdx = histIdx + 1;
         if (nextIdx >= history.length) {
@@ -409,8 +506,35 @@ export function InputBox({
   const before = chars.slice(0, cursor).join('');
   const atCursor = chars[cursor] ?? ' ';
   const after = chars.slice(cursor + 1).join('');
+  const totalSuggestions = suggestions.length;
+  const windowSize = Math.min(totalSuggestions, SUGGESTION_MAX);
+  const windowStart =
+    totalSuggestions > SUGGESTION_MAX
+      ? Math.max(0, Math.min(activeIdx - Math.floor(windowSize / 2), totalSuggestions - windowSize))
+      : 0;
+  const visibleSuggestions = suggestions.slice(windowStart, windowStart + windowSize);
   return (
     <Box flexDirection="column">
+      {visibleSuggestions.length > 0 ? (
+        <Box flexDirection="column" marginBottom={1}>
+          {visibleSuggestions.map((cmd, i) => {
+            const selected = windowStart + i === activeIdx;
+            return (
+              <Text key={cmd.name} wrap="truncate-end" color={selected ? 'cyan' : undefined} bold={selected}>
+                {selected ? '❯ ' : '  '}/{cmd.name}
+                {cmd.usage ? ` ${cmd.usage}` : ''}
+                <Text dimColor> — {cmd.description}</Text>
+              </Text>
+            );
+          })}
+          {totalSuggestions > SUGGESTION_MAX ? (
+            <Text dimColor wrap="truncate-end">
+              {'  '}
+              {t('tui.suggestMore', { n: totalSuggestions })}
+            </Text>
+          ) : null}
+        </Box>
+      ) : null}
       <Text dimColor>{border}</Text>
       <Box>
         <Text color="cyan" bold>
@@ -510,6 +634,18 @@ export function approvalRows(state: ApprovalState | null, columns: number): numb
   rows += wrapLines(state.summary, inner);
   if (state.reason) rows += wrapLines(state.reason, inner);
   rows += wrapLines(t('tui.approvalHint'), inner);
+  return rows;
+}
+
+export function pickerRows(state: ModelPickerState | null, columns: number): number {
+  if (!state) return 0;
+  const inner = Math.max(1, columns - 4);
+  let rows = 1 + 2; // marginTop + 上下边框
+  rows += wrapLines(t('tui.modelPickerTitle'), inner);
+  for (const opt of state.options) {
+    rows += wrapLines(`  ${modelOptionText(opt)}`, inner);
+  }
+  rows += wrapLines(t('tui.modelPickerHint'), inner);
   return rows;
 }
 

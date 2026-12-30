@@ -132,6 +132,18 @@ const MESSAGES = {
   ],
   'tui.placeholder': ['输入消息，/help 查看命令…', 'Type a message, /help for commands…'],
   'tui.placeholderBusy': ['运行中…（esc 中断）', 'Running… (esc to interrupt)'],
+  'tui.modelPickerTitle': ['选择模型', 'Select a model'],
+  'tui.suggestMore': ['… 共 {n} 条命令，↑/↓ 浏览', '… {n} commands · ↑/↓ to browse'],
+  'tui.modelCurrent': ['（当前）', '(current)'],
+  'tui.modelPickerHint': [
+    '↑/↓ 选择 · Enter 确认 · Esc 取消 · 也可输入 /model <model> 直接切换',
+    '↑/↓ select · Enter confirm · Esc cancel · or type /model <model>',
+  ],
+  'tui.modelSwitched': [
+    '已切换到 {provider}/{model}（上下文窗口 {window}，maxTokens {maxTokens}）。',
+    'Switched to {provider}/{model} (context window {window}, maxTokens {maxTokens}).',
+  ],
+  'tui.modelSwitchFailed': ['切换失败：{error}', 'Switch failed: {error}'],
   'tui.compacted': [
     '已压缩上下文：丢弃 {dropped} 条历史消息，保留摘要（{len} 字）。',
     'Context compacted: dropped {dropped} history messages, kept a summary ({len} chars).',
