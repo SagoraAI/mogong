@@ -1,0 +1,66 @@
+{
+  "name": "mogong",
+  "version": "0.1.0",
+  "description": "墨工 Mogong — a vendor-neutral, multi-provider AI coding agent for the terminal",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "SagoraAI Community",
+  "homepage": "https://github.com/SagoraAI/mogong#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SagoraAI/mogong.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SagoraAI/mogong/issues"
+  },
+  "keywords": [
+    "ai-agent",
+    "coding-agent",
+    "cli",
+    "terminal",
+    "openai-compatible",
+    "deepseek",
+    "qwen",
+    "glm",
+    "kimi",
+    "ollama",
+    "mcp",
+    "tui"
+  ],
+  "type": "module",
+  "bin": {
+    "mogong": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "smoke": "tsx scripts/provider-smoke.ts",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm run lint && npm test",
+    "lint": "biome check src tests scripts",
+    "format": "biome format --write src tests scripts",
+    "demo:cast": "tsx scripts/demo-cast.ts"
+  },
+  "dependencies": {
+    "ink": "^6.3.1",
+    "react": "^19.2.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.5",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.14"
+  }
+}
