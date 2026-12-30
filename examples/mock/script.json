@@ -1,0 +1,26 @@
+[
+  {
+    "toolUse": [
+      {
+        "name": "TodoWrite",
+        "input": {
+          "todos": [{ "content": "Create demo.txt", "status": "in_progress" }]
+        }
+      }
+    ]
+  },
+  {
+    "toolUse": [
+      {
+        "name": "Write",
+        "input": {
+          "file_path": "demo.txt",
+          "content": "Hello from the Mogong mock provider.\n"
+        }
+      }
+    ]
+  },
+  {
+    "text": "Created demo.txt with the mock provider."
+  }
+]

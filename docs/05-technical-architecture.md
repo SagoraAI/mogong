@@ -1,0 +1,829 @@
+# 5. Technical Architecture
+
+> Mogong design docs · Part 5 of 7 · v0.2 (2026-12-30) · [中文](05-technical-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§5.x)
+
+## 5.1 Layered Architecture
+
+```
+┌──────────────────── Entry layer (src/cli.ts) ────────────────┐
+│  arg parsing · subcommands (sessions/config/mcp) · config    │
+│  loading · bootstrap                                         │
+└───────────────┬────────────────────────────┬────────────────┘
+       Ink TUI (ui/app.tsx)           headless (ui/print.ts)
+       - static history + dynamic area   - text / json output
+       - approval box / input / status   - tool logs on stderr
+                │   both consume only the AgentEvent stream  │
+┌───────────────▼────────────────────────────▼────────────────┐
+│                Agent Runtime (agent/runtime.ts)             │
+│  holds: history · usage totals · provider/model ·           │
+│         permissions · tools                                 │
+│  methods: send(prompt) → AgentEvent* · compact() · abort()  │
+│           switchModel() · reset() · loadSession()           │
+│                                                             │
+│  ┌───────────────┐ ┌───────────────┐ ┌───────────────────┐  │
+│  │ Agent Loop    │ │ Context       │ │ Session Store     │  │
+│  │ (loop.ts)     │ │ (context.ts / │ │ (session/store.ts)│  │
+│  │ turn state    │ │  compaction)  │ │ JSONL append log  │  │
+│  │ machine       │ │               │ │                   │  │
+│  ├───────────────┤ ├───────────────┤ ├───────────────────┤  │
+│  │ Tool Registry │ │ Permission    │ │ Hook Runner       │  │
+│  │ (tools/*)     │ │ Engine        │ │ (hooks/runner.ts) │  │
+│  └───────────────┘ └───────────────┘ └───────────────────┘  │
+└──────┬────────────────────┬─────────────────────────────────┘
+       │                    │
+┌──────▼─────────┐  ┌───────▼──────────┐  ┌──────────────────┐
+│ Provider layer  │  │ MCP Manager      │  │ Config layer      │
+│ providers/*     │  │ mcp/client.ts    │  │ config/settings   │
+│ unified         │  │ stdio JSON-RPC   │  │ layered + presets │
+│ Provider iface  │  │ → mcp__srv__tool │  │ + merge           │
+└─────────────────┘  └──────────────────┘  └──────────────────┘
+```
+
+Dependencies point strictly downward: `ui → agent → {providers, tools, permissions, hooks, mcp, session, config} → core`. `core` depends on nothing; `providers` only depends on `core` + `config` types.
+
+## 5.2 Core Data Model (`src/core/`)
+
+### 5.2.1 Messages & Content Blocks
+
+```ts
+type Role = 'user' | 'assistant';
+
+type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; thinking: string }
+  | { type: 'tool_use'; id: string; name: string;
+      input: Record<string, unknown>; rawArguments?: string }
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
+
+interface Message { role: Role; content: ContentBlock[]; }
+```
+
+- The canonical model has only two roles: `user` / `assistant`. Tool results live in **`tool_result` blocks inside a user message**, paired one-to-one with the `tool_use` blocks of the preceding assistant message
+- `thinking` blocks hold reasoning returned by the model; they are for display and same-endpoint echo only, never required
+- `rawArguments`: when upstream returns tool arguments that are not a valid JSON object, `input` becomes `{}` and the raw text is stored here. The loop then returns a "tool arguments are not valid JSON" tool error and **never executes a tool with empty arguments**
+
+### 5.2.2 Provider Interface & Stream Events
+
+```ts
+type StopReason = 'end_turn' | 'tool_use' | 'max_tokens'
+                | 'stop_sequence' | 'refusal' | 'error';
+
+interface Usage { inputTokens: number; outputTokens: number; cacheReadTokens?: number; }
+
+type StreamEvent =
+  | { type: 'text_delta'; text: string }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'tool_use_start'; id: string; name: string }
+  | { type: 'done'; message: Message; stopReason: StopReason; usage: Usage };
+
+interface ChatRequest {
+  model: string;
+  system: string;
+  messages: Message[];
+  tools: ToolSpec[];
+  maxTokens?: number;
+  temperature?: number;
+  signal?: AbortSignal;
+}
+
+interface Provider {
+  readonly id: string;
+  readonly defaultModel: string;
+  stream(req: ChatRequest): AsyncIterable<StreamEvent>;
+}
+```
+
+Contract: every `stream()` emits exactly one `done` event whose `message` is the complete assistant message **already assembled** by the adapter (text, thinking and tool-call arguments parsed). Neither the loop nor the UI does any JSON stitching. Errors are thrown as `ProviderError` (with `status`, `retryable`, `provider`); user aborts throw an abort-class error (detected by `isAbortError`).
+
+## 5.3 Provider Abstraction Layer (`src/providers/`)
+
+### 5.3.1 Why "OpenAI-compatible protocol first"
+
+- DeepSeek, Qwen (DashScope compatible mode), Zhipu GLM, Kimi, MiniMax, SiliconFlow and Volcengine Ark in China; OpenAI and OpenRouter abroad; Ollama, vLLM and LM Studio locally — all offer `/chat/completions` + SSE streaming + `tools` / `tool_calls`
+- Switching vendors = editing a profile; adding a native protocol = adding one `Provider` implementation, with zero changes to upper layers
+- No `openai` SDK: SSE parsing is ~100 hand-written lines, and retries, errors and request bodies stay in our own hands
+
+### 5.3.2 Provider Profile
+
+```ts
+interface ProviderProfile {
+  type?: 'openai-compatible' | 'ollama' | 'ollama-native' | 'gemini' | 'mock';  // default: openai-compatible
+  baseUrl?: string;            // e.g. https://api.deepseek.com/v1
+  apiKey?: string;             // key inline (not recommended in git)
+  apiKeyEnv?: string;          // read the key from env, e.g. DEEPSEEK_API_KEY
+  model?: string;              // default model for this provider
+  models?: string[];           // candidates shown by /model
+  contextWindow?: number;
+  maxTokens?: number;          // response cap, default 8192
+  temperature?: number;
+  streamUsage?: boolean;       // send stream_options.include_usage, default true
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';  // default max_tokens
+  headers?: Record<string, string>;
+  extraBody?: Record<string, unknown>;  // merged into the request body
+  scriptPath?: string;         // mock only
+  script?: MockTurn[];         // mock only
+  timeoutMs?: number;
+}
+```
+
+API key resolution order: `profile.apiKey` → `env[profile.apiKeyEnv]` → `env.MOGONG_API_KEY` → local addresses (localhost / 127.0.0.1) need no key.
+
+### 5.3.3 Built-in Presets (`config/presets.ts`)
+
+| Name | Aliases | Default baseUrl | Key env var | Default model |
+|---|---|---|---|---|
+| `deepseek` | — | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `qwen` | `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | `qwen-plus` |
+| `zhipu` | `glm`, `bigmodel` | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` | `glm-4.6` |
+| `kimi` | `moonshot` | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |
+| `minimax` | — | `https://api.minimaxi.com/v1` | `MINIMAX_API_KEY` | `MiniMax-M2` |
+| `siliconflow` | — | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` | `deepseek-ai/DeepSeek-V3` |
+| `openrouter` | — | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | must be set by user |
+| `openai` | — | `https://api.openai.com/v1` | `OPENAI_API_KEY` | must be set by user |
+| `gemini` | — | `https://generativelanguage.googleapis.com` | `GEMINI_API_KEY` | `gemini-2.5-pro` |
+| `ollama` | — | `http://localhost:11434/v1` | no key | must be set by user |
+| `mock` | — | — | — | `mock` |
+
+> Presets are just templates: the user's `settings.providers.<name>` is merged field-by-field over the preset (user wins). The `ollama` preset uses the `/v1` compatible endpoint; native adapters are built in: `type: "ollama-native"` (Ollama `/api/chat`, NDJSON) and `type: "gemini"` (Gemini `generateContent`, SSE — the `gemini` preset). Endpoint compatibility and verification notes: [providers.md](providers.md).
+
+**Provider selection order**: `--provider` > `MOGONG_PROVIDER` > `settings.provider` > auto-detect (a configured profile that has a key, or a preset whose key env var exists).  
+**Model selection order**: `--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`. When missing, a `ConfigError` with examples is raised.
+
+### 5.3.4 OpenAI-Compatible Adapter (`providers/openai.ts` + `providers/sse.ts`)
+
+**Protocol mapping**:
+
+```jsonc
+{
+  "model": "...",
+  "messages": [
+    { "role": "system", "content": "..." },
+    // canonical message → protocol message:
+    // assistant: { role:"assistant", content: text|null, tool_calls:[{id,type:"function",function:{name,arguments}}] }
+    // user:      first emit each tool_result as { role:"tool", tool_call_id, content }
+    //            then emit the text as { role:"user", content }
+  ],
+  "stream": true,
+  "stream_options": { "include_usage": true },
+  "tools": [{ "type": "function", "function": { "name", "description", "parameters": <input JSON Schema> } }],
+  "max_tokens": 8192
+  // ..., extraBody is merged last and can override any field above
+}
+```
+
+**Streaming parse & tolerance** (details in the §4.4 matrix): accumulate fragments by `tool_calls[].index`, recognize `reasoning_content` / `reasoning`, protect via `rawArguments`, read usage with fallback, map `finish_reason`, error on empty responses, retries (429/408/409/5xx/network errors up to 2 times, exponential backoff + jitter, honoring `retry-after`, never mid-stream), HTTP errors (401/404/429 get readable guidance with a response snippet).
+
+**SSE parser** (`sse.ts`): follows the SSE spec for `data:` / `event:` fields, `:` comment lines, `\r\n`, multi-line data, streams ending without a trailing blank line, UTF-8 across chunk boundaries, and terminates on `data: [DONE]`.
+
+### 5.3.5 Native Adapters (Ollama native / Gemini), Ollama-compatible & Mock
+
+- **ollama**: `type: 'ollama'` reuses the OpenAI-compatible adapter with default `baseUrl=http://localhost:11434/v1` and no auth
+- **ollama-native** (`providers/ollama.ts`): Ollama native `/api/chat`, default `baseUrl=http://localhost:11434`; NDJSON streaming (`message.thinking` → thinking deltas, `message.content` → text, `message.tool_calls` object arguments → tool_use, `prompt_eval_count`/`eval_count` → usage); tool results in history are linked by `tool_name`
+- **gemini** (`providers/gemini.ts`): Gemini native `v1beta/models/<model>:streamGenerateContent?alt=sse` with `x-goog-api-key`; `systemInstruction`, `functionDeclarations` / `functionResponse` (tool names mapped from tool_use ids); `thought: true` parts → thinking deltas; `usageMetadata` → usage; `finishReason` mapped to `StopReason`
+- **mock**: scripted fake model emitting text / thinking / tool_use per turn from `script` (or a JSON file at `scriptPath`); repeats the last turn when exhausted; used for end-to-end tests, offline demos and CI
+
+## 5.4 Agent Runtime & Loop (`src/agent/`)
+
+### 5.4.1 Runtime Responsibilities (`runtime.ts`)
+
+| Member | Description |
+|---|---|
+| `send(prompt)` | Async generator yielding `AgentEvent`; runs the UserPromptSubmit hook, persists, and drives the loop |
+| `abort()` | Interrupts the current run (AbortController) |
+| `compact(instructions?)` | Manually compact history and persist a compact event |
+| `reset()` | `/clear`: wipe history, start a new session file, reset usage |
+| `switchModel(providerName, model)` | `/model`: hot-switch provider/model (rebuilds profile/Provider) |
+| `loadSession(filePath)` | `/resume`: rebuild history and session from JSONL |
+| `history` / `usage` / `contextEstimate()` | Power the status bar, `/cost` and compaction decisions |
+| `runSubagent(req)` | Called by the `Task` tool; runs a sub-loop in an isolated context |
+| `approver` | Assignable approval callback (interactive in TUI, non-interactive in print mode) |
+
+### 5.4.2 AgentEvent Stream
+
+```ts
+type AgentEvent =
+  | { type: 'turn_start'; turn: number }
+  | { type: 'text_delta'; text: string }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'message'; message: Message; stopReason: StopReason; usage: Usage }
+  | { type: 'tool_start'; id: string; name: string; input: unknown; summary: string }
+  | { type: 'permission_request'; id: string; name: string; summary: string; reason?: string }
+  | { type: 'tool_end'; id: string; name: string; result: ToolResult;
+      durationMs: number; denied?: boolean }
+  | { type: 'todos'; todos: TodoItem[] }
+  | { type: 'compact'; summary: string; dropped: number; usage?: Usage }
+  | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string }
+  | { type: 'done'; reason: 'completed' | 'max_turns' | 'aborted' | 'error'; turns: number };
+```
+
+### 5.4.3 Turn State Machine
+
+```
+User input
+  │ UserPromptSubmit hook (may block / inject additionalContext)
+  │ append user message → persist
+  ▼
+┌─→ turn_start
+│   │ ① Estimate context: above 80% of the window → micro-compact → still over → LLM summary compaction → persist compact event
+│   │ ② provider.stream(system, history, tools)
+│   │      text_delta / thinking_delta → pass through
+│   │      done → assistant message (usage normalized)
+│   │ ③ append assistant message → persist → emit message event
+│   │ ④ Termination checks:
+│   │      stopReason == refusal            → finish (no tools run)
+│   │      no tool_use blocks               → Stop hook → done('completed')
+│   │      max_tokens with tool_use         → each tool gets a "truncated args" error (not executed)
+│   │ ⑤ Execute tools one by one (see 5.4.5)
+│   │ ⑥ Collect tool_result blocks into one user message → persist
+└───┴── next turn (until maxTurns → done('max_turns'))
+```
+
+### 5.4.4 Usage Normalization & Cost
+
+- The `usage` of every `message` event is added to `runtime.usage` and persisted with the message entry
+- When a provider doesn't report usage: `inputTokens = estimate(system + messages + tools)`, `outputTokens = estimate(assistant message)`
+- `cost.ts` carries a reference price table for common models (USD per million tokens: input, output); `/cost` shows cumulative tokens and estimated cost; unknown models show tokens only
+
+### 5.4.5 Tool Execution & Concurrency
+
+When one assistant message contains several **read-only, `concurrencySafe` calls that are allowed outright (no approval needed)**, they run as one concurrent batch (`Promise.all`); their events and `tool_result` blocks are replayed / filled in the original tool order. Writes, calls that need approval, and calls with truncated arguments stay sequential.
+
+A single tool call:
+
+```
+tool_use block
+ 1. Look up the tool (not registered → tool_result error listing available tools)
+ 2. Input validation: invalid rawArguments → error; tool.validate(input) failure → error (zod issues rendered readably)
+ 3. PreToolUse hook (matcher on tool name) → if blocked, return an error result
+ 4. Permission check permissions.check()
+      allow → proceed
+      ask   → call the approver (TUI shows the approval box; print mode denies by default)
+      deny  → error result "Permission denied: reason"
+ 5. tool.execute(input, ctx) (with signal; exceptions become is_error results)
+ 6. PostToolUse hook (observe / feedback)
+ 7. Emit tool_end event → tool_result block goes into the results to collect
+```
+
+**Edge cases**:
+
+| Scenario | Behavior |
+|---|---|
+| User abort | Any tool not run / interrupted gets an `is_error: true` `tool_result` reading "Interrupted by user", persisted before ending — keeps history valid for the OpenAI protocol (assistant.tool_calls must have matching tool messages) |
+| Model call failure | `notice(error)` + `done('error')`; history stays as before the interruption; the user can type again |
+| Tool throws | Caught and returned as `tool_result(is_error)` for the model to correct itself; the loop keeps going |
+| Unknown stopReason | No tool calls means done |
+
+### 5.4.6 Subagents (`Task` Tool)
+
+- Parameters: `{ description, prompt, subagent_type?: 'general-purpose' | 'explore' }`
+- The sub-loop is the same function as the main loop: fresh history `[user(prompt)]`, a separate system prompt (subagents cannot ask the user; they must finish and report)
+- Tool sets: `general-purpose` = all built-in tools except `Task` + MCP tools; `explore` = `Read / Glob / Grep / WebFetch / WebSearch` (read-only)
+- Shares the main session's permission engine, approver, hooks and file-read state; subagent messages are **not written** to the main session JSONL — only the final assistant text is returned as the `Task` `tool_result`
+- Subagent token usage rolls into the main `usage` (an extra `usage` log entry)
+- Nesting depth max 2; sub-loop `maxTurns = 30`
+
+## 5.5 Tool System (`src/tools/`)
+
+### 5.5.1 Tool Interface & `defineTool`
+
+```ts
+interface Tool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;   // JSON Schema shown to the model (generated from zod)
+  readOnly: boolean;                      // read-only → auto-allowed by default
+  concurrencySafe: boolean;
+  validate(input: unknown): { ok: true; value: any } | { ok: false; error: string };
+  execute(input: any, ctx: ToolContext): Promise<ToolResult>;
+  formatSummary?(input: any): string;     // summary for UI / approval box
+  getResource?(input: any): string | undefined; // for permission rule matching (command / URL etc.)
+  getPaths?(input: any): string[];              // paths involved (cwd boundary check)
+}
+
+interface ToolContext {
+  cwd: string; sessionId: string; signal?: AbortSignal;
+  settings: Settings; fileState: FileStateTracker; todos: TodoList;
+  spawnSubagent?(req: SubagentRequest): Promise<ToolResult>;
+  fetchFn?: typeof fetch;
+}
+```
+
+`defineTool({ name, description, schema: z.ZodType, readOnly, concurrencySafe, execute, ... })` generates `inputSchema` from zod (minus `$schema`) and implements `validate`. **One schema serves as** the tool definition for the model, runtime input validation, permission resource extraction and UI summary source. MCP bridge tools supply JSON Schema directly with a pass-through `validate`.
+
+### 5.5.2 Built-in Tools
+
+| Tool | Input (zod) | Read-only | Key behaviors |
+|---|---|---|---|
+| `Read` | `file_path`, `offset?` (start line, 1-based), `limit?` (default 1500 lines) | ✓ | Line-numbered (`%6d\t`); lines over 2000 chars truncated; binary (NUL) files rejected; directory rejected; records mtime/size in `fileState` |
+| `Write` | `file_path`, `content` | ✗ | Creates parent directories; reports "created/overwritten + bytes + lines"; updates `fileState` |
+| `Edit` | `file_path`, `old_string`, `new_string`, `replace_all?` | ✗ | Exact string replacement; requires the file to have been **Read first** and unchanged externally (mtime match); `old_string` must be unique (unless `replace_all`); returns a diff preview |
+| `Bash` | `command`, `timeout?` (ms, default 120s, max 600s), `description?` | ✗ | Runs `bash -c` in `cwd` in its own process group; timeout/abort kills the whole group; stdout/stderr capped at 30k chars each (head + tail); output is `Exit code` + stdout + stderr; non-zero exit is `is_error`; on Windows it uses `cmd.exe /d /s /c` and kills the tree with `taskkill /T /F` |
+| `Glob` | `pattern`, `path?` | ✓ | Self-implemented glob→regex (`*`, `**`, `?`, `{a,b}`); skips `node_modules/.git/dist/build/...` by default; newest mtime first, max 200 |
+| `Grep` | `pattern` (regex), `path?`, `glob?`, `output_mode?` (`content` / `files_with_matches` / `count`, default `files_with_matches`), `ignore_case?` | ✓ | Self-implemented walk + line-by-line regex; skips binary files and ignored dirs; max 200 files / 500 matches |
+| `TodoWrite` | `todos: [{content, status: pending\|in_progress\|completed, activeForm?}]` | ✓ | Updates session todos; the loop emits a `todos` event; no approval needed |
+| `Task` | `description`, `prompt`, `subagent_type?` | ✗ | Calls `ctx.spawnSubagent` and returns the subagent's final report |
+| `WebFetch` | `url` | ✓ | http(s) only; strips script/style/tags and decodes common entities to plain text; max 50k chars; timeout and `User-Agent` |
+| `WebSearch` | `query`, `maxResults?` (1–10, default from config or 5) | ✓ | Pluggable search providers: `tavily` (POST + `api_key`), `brave` (GET + `X-Subscription-Token`), `custom` (POST `{query, max_results}` + optional Bearer); configured via `settings.webSearch` or auto-detected `TAVILY_API_KEY` / `BRAVE_API_KEY`; returns title / URL / snippet, total capped at 15k chars |
+
+> Roadmap: `NotebookEdit`, a Skills-loading tool, background task management.
+
+### 5.5.3 Security Details
+
+- **Path safety**: `resolveInputPath` expands `~` and resolves against `cwd`; before writes, `realpath` (for new files: realpath of the parent + file name) ensures the real path cannot escape cwd (the permission engine escalates that to ask); writes to `.git/` and `~/.mogong/` are denied by hard rules
+- **Read/write consistency**: `FileStateTracker` (`file-state.ts`) records each file's `mtimeMs/size`. `Edit` without a prior read → rejected; file changed externally after reading → asks to read again
+- **Bash process management**: `spawn('/bin/bash', ['-c', cmd], { detached: true })`, `process.kill(-pid, 'SIGKILL')` kills the whole process group; injects `MOGONG_SESSION_ID` and `settings.env`
+- **Output caps**: every tool result has a character cap (30k–50k); over the cap is truncated with the original size noted
+
+## 5.6 Permission System (`src/permissions/`)
+
+### 5.6.1 Permission Modes
+
+| Mode | Behavior |
+|---|---|
+| `default` | Read-only tools are auto-allowed; side-effecting tools (Write/Edit/Bash etc.) need approval |
+| `acceptEdits` | Like default, but auto-allows `Edit` / `Write` |
+| `plan` | Read-only analysis mode: every non-read-only tool is denied ("plan mode is read-only") |
+| `bypassPermissions` | Everything except built-in hard denials is allowed (yolo; use with care) |
+
+Mode source: `--permission-mode` > `MOGONG_PERMISSION_MODE` > `settings.permissions.defaultMode` > `default`.
+
+### 5.6.2 Rule Syntax
+
+Rule strings are `Tool` or `Tool(spec)`, for example:
+
+```
+Read                        # every Read call
+Edit(src/**)                # only under the src directory
+Bash(git status:*)          # commands starting with "git status" (: suffix = prefix wildcard)
+Bash(npm test:*)            # "npm test" or "npm test -- --watch"
+mcp__github__create_issue   # full MCP tool name
+mcp__github__*              # all tools of one MCP server
+mcp__github                 # same as above (prefix match when there is no wildcard)
+```
+
+**Matching semantics**:
+
+- Tool name: exact, `*`, or glob (`*` matches any characters)
+- `Bash` spec: `xxx:*` → the command equals `xxx` or starts with `xxx `; otherwise the whole command must match exactly (after trim)
+- File tools (`Read/Write/Edit/Glob/Grep`) spec: path wildcard matched relative to cwd; a spec starting with `~` or `/` matches absolute paths; a pattern without `/` also matches the basename
+- Other tools: the spec is a glob matched against `JSON.stringify(input)`
+
+Rule sources: `settings.permissions.{allow,deny,ask}` (merged across global + project + local), CLI `--allowedTools` / `--disallowedTools`, and in-session "always allow" (`a`). Every rule carries a `source` tag for `/permissions`.
+
+### 5.6.3 Decision Order (`engine.check`)
+
+```
+1. Built-in hard denials: dangerous Bash commands (rm -rf / or ~, mkfs, dd of=/dev/…,
+   block-device writes, shutdown/reboot, fork bomb), writes to .git/, writes to
+   ~/.mogong/ config — deny
+2. User deny rule matches — deny
+3. User ask rule matches — ask
+4. User allow rule matches — allow
+5. Path out of bounds: any real path from getPaths() outside cwd — ask ("path is outside the working directory")
+6. Mode defaults:
+   plan              → readOnly ? allow : deny("plan mode is read-only")
+   bypassPermissions → allow
+   readOnly          → allow
+   acceptEdits and Edit/Write → allow
+   otherwise         → ask ("needs user approval")
+```
+
+The engine is a pure class `PermissionEngine` (cwd, rules and mode injected in the constructor) and never touches the terminal; approval is injected via `Approver`:
+
+```ts
+interface ApprovalRequest { toolName: string; input: unknown; summary: string; reason?: string; }
+interface ApprovalResponse { approved: boolean; always?: boolean; reason?: string; }
+type Approver = (req: ApprovalRequest) => Promise<ApprovalResponse>;
+```
+
+- TUI: the approval box shows tool name, summary and reason; `y`/Enter allows once, `a` always allows for this session (added to the engine as a session rule), `n`/Esc denies with an optional reason passed back to the model
+- Headless (`-p`): the non-interactive Approver always denies and explains "add --allowedTools or --permission-mode"
+
+## 5.7 Context Management (`agent/context.ts`, `agent/compaction.ts`)
+
+### 5.7.1 System Prompt Assembly
+
+```
+ Role & goal      You are Mogong (墨工) … an AI coding agent in the terminal
+ Environment      cwd, platform, date, model, provider, shell
+ Guidelines       concise and direct; cite code as path:line; never fabricate; read before editing;
+                  use TodoWrite for multi-step tasks; prefer Edit over Write; no unrequested git commit;
+                  verify changes (tests/build); adapt when the user rejects a tool
+ Tool conventions which tool when, handling empty output
+ Permissions      tools may be denied; never try to bypass the permission system
+ Memory files     ← loadMemoryFiles(): global → ancestor dirs → cwd → project MEMORY.md
+ Skills index     ← loadSkillsIndex(): plugin skills → ~/.mogong/skills → .mogong/skills
+```
+
+**Memory loading** (`loadMemoryFiles(cwd)`):
+
+1. Global: `~/.mogong/MOGONG.md` (falls back to `AGENTS.md` if absent)
+2. Working-directory chain: for every directory from the repo root down to cwd, take the first existing file in the order `MOGONG.md` → `AGENTS.md` → `CLAUDE.md`
+3. `@path` import expansion: an inline `@relative-path` (or `@~/...`) outside code fences that points to an existing file is inlined recursively (resolved relative to that file's directory; max depth 5; a `seen` set prevents cycles)
+4. Project-level cross-session memory: `~/.mogong/projects/<key>/MEMORY.md` (written by `/remember`, kept across sessions)
+5. Skills: the index (name + description + path) of `.mogong/skills/<name>/SKILL.md` (plus user / plugin dirs) goes into the system prompt; the model `Read`s the body on demand
+6. Total length cap (60k chars by default); over the cap is truncated with a note
+
+### 5.7.2 Token Estimation (CJK-aware)
+
+```ts
+estimateTextTokens(text): sum per code point —
+  CJK characters (Han, kana, hangul, full-width symbols) ≈ 1.0 token/char;
+  other characters ≈ 0.27 token/char (≈3.7 chars/token); round up
+estimateMessageTokens(msg): 4 + Σ block estimates (text/thinking by text;
+  tool_use = name + JSON.stringify(input); tool_result by content)
+estimateConversationTokens(system, messages, tools):
+  system + Σ messages + tools JSON estimate + 16
+```
+
+Usage reported by the provider wins; estimation is only used for compaction decisions and as fallback. Context usage % = `estimateConversationTokens / contextWindow` (`contextWindow` = `profile.contextWindow ?? settings.contextWindow ?? 128000`).
+
+### 5.7.3 Two-Level Compaction
+
+Checked before every model call (when `autoCompact !== false`):
+
+1. **micro-compact** (free, semantics-preserving): keep only the most recent 4 messages; in older messages any `tool_result` longer than 1500 chars is replaced with `[tool result cleared to save context, original size N chars]`. Re-estimate after clearing; if below the threshold, step 2 is skipped
+2. **full compact** (LLM summary): when the estimate is still > 80% of the window:
+   - Pick the kept tail: walk backwards from the newest message, up to `min(15% of window, 20000 tokens)`, on message boundaries (compacted history = `[compactedSummaryMessage(summary), ...tail]`)
+   - Summary request: same provider, no tools, system = "summary system prompt", user = `transcriptText(remaining history)` + optional user instructions (`/compact <instructions>`)
+   - Replace in-memory history with the summary; **append** a `compact{summary, kept, dropped}` log entry; emit a `compact` event (the summary request's usage is counted in the totals and the session `usage` entry)
+   - Summary failure: emit `notice(warn)` and continue this turn without compacting
+3. Manual `/compact [instructions]` takes the same full-compact path; with too few messages (≤2) it reports "nothing to compact"
+
+Compacted history **starts with a user message** (the summary message) to stay protocol-compatible.
+
+## 5.8 Extension Mechanisms
+
+### 5.8.1 Hooks (`src/hooks/runner.ts`)
+
+```jsonc
+"hooks": {
+  "PreToolUse": [
+    { "matcher": "Bash|Edit",              // tool-name regex (full match); omitted/empty = all
+      "hooks": [ { "type": "command", "command": "./scripts/check.sh", "timeout": 60 } ] }
+  ],
+  "PostToolUse":      [ /* same shape; payload includes tool_response */ ],
+  "UserPromptSubmit": [ { "hooks": [ /* payload includes prompt */ ] } ],
+  "SessionStart":     [ { "hooks": [] } ],
+  "Stop":             [ { "hooks": [] } ]
+}
+```
+
+- Execution: `sh -c <command>`, `cwd` is the project directory, environment is `process.env + settings.env`
+- **Input**: JSON payload `{hook_event_name, session_id, cwd, tool_name?, tool_input?, tool_response?, prompt?}` written to stdin, then stdin is closed
+- **Output & exit codes**:
+
+| Exit code / output | Semantics |
+|---|---|
+| `0` | Success; if stdout is JSON: `decision: "block"` → block and use `reason`; `additionalContext` (or `hookSpecificOutput.additionalContext`) is appended as context |
+| `2` | Block: stderr text is the reason (PreToolUse → the tool does not run and gets an error result; UserPromptSubmit → the submission is cancelled) |
+| other / timeout (default 60s) / spawn failure | Non-blocking: record `notice(warn)` and continue |
+
+- If the matcher fails to compile it is treated as an exact match; non-tool events ignore the matcher
+
+### 5.8.2 MCP (`src/mcp/`)
+
+- Configuration: `settings.mcpServers` merged with the project-root `.mcp.json` (`{ "mcpServers": { ... } }`):
+
+```jsonc
+"mcpServers": {
+  "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+                  "env": {}, "cwd": ".", "timeoutMs": 60000, "disabled": false }
+}
+```
+
+- New config fields: `type: "http" | "sse"` and `oauth: true | { clientId?, clientSecret?, scopes?, redirectPort?, authorizationUrl?, tokenUrl?, registrationUrl? }`
+- Transport: **stdio** (`type: "stdio"` or omitted, requires `command`), newline-delimited JSON-RPC 2.0 (`JSON.stringify(msg) + "\n"`)
+- Transport: **Streamable HTTP** (`type: "http"` + `url`, optional `headers`) — one POST per JSON-RPC message (`Accept: application/json, text/event-stream`); the response is either a single JSON message or an SSE stream; `Mcp-Session-Id` is stored and echoed on later requests, and `close()` sends `DELETE` to end the session
+- Transport: **legacy HTTP+SSE** (`type: "sse"` + `url`, `src/mcp/sse-client.ts`) — GET opens an event stream and awaits the message endpoint given by `event: endpoint` (relative URLs allowed); JSON-RPC requests are POSTed there and responses are matched by id from SSE `message` events
+- Handshake: `initialize` (`protocolVersion: "2025-06-18"`, `clientInfo: {name:"mogong", version}`) → notification `notifications/initialized`
+- Capabilities: `tools/list` (cursor pagination, max 50 pages), `tools/call` (concatenates `content[]` text; images noted as `[image: mime]`; `structuredContent` serialized when it is the only content); `resources/list` + `resources/read`, `prompts/list` + `prompts/get` (method not found silently treated as empty); `ping` answered with `{}`; `roots/list` returns empty; unknown server requests get `-32601`
+- OAuth (`src/mcp/oauth.ts`): with `oauth` enabled, probe `/.well-known/oauth-protected-resource` (RFC 9728) for the authorization server, then read `/.well-known/oauth-authorization-server` (RFC 8414); without a `clientId` use dynamic client registration (RFC 7591); authorization code + PKCE (S256) + a local `127.0.0.1` callback (opens the browser; without a browser the URL can be copied manually); the token (including refresh_token and the registered client_id) is written to `~/.mogong/mcp-auth/<first 24 hex of sha256(url)>.json` (0600); refresh automatically 30s before expiry or after a 401 and retry once
+- Child process exit: pending requests are rejected and the stderr tail is recorded; a failing server only produces a warning and never blocks the session
+- Tool bridge: named `mcp__<server>__<tool>` (characters outside `[A-Za-z0-9_-]` become `_`); description prefixed `[MCP <server>]`; `inputSchema` passed through verbatim; non-read-only for permissions (unless `readOnlyHint`)
+- Resource bridge: when a server lists resources, a read-only tool `mcp__<server>__read_resource` is registered (`{ uri }`, available URIs listed in the description, validation requires the URI to be in the list)
+- Prompt bridge: server prompts become slash commands (source `mcp`, registered via `registerDynamicCommands`; name collisions get a server prefix); arguments parse as `key=value`, and a single argument may be passed positionally; `prompts/get` output is handed to the agent as a prompt
+- Lifecycle: at startup all enabled servers are connected in parallel; `close()` at session end; `mogong mcp` lists status, tools, resources and prompts
+- Roadmap: MCP sampling / elicitation, real third-party OAuth service integration
+
+```jsonc
+// SSE + OAuth example
+"mcpServers": {
+  "remote": { "type": "sse", "url": "https://example.com/sse", "oauth": true }
+}
+```
+
+### 5.8.3 Slash Commands (`src/commands/registry.ts`)
+
+| Command | Description |
+|---|---|
+| `/help` | List built-in and custom commands |
+| `/clear` | Clear the conversation and start a new session |
+| `/compact [instructions]` | Compact context immediately (optional summary focus) |
+| `/model [provider/model]` | Show or switch models; `/model deepseek/deepseek-reasoner` can cross providers |
+| `/sessions` | List past sessions of this directory (id, time, first-message preview) |
+| `/resume [id]` | Resume a session (`latest` or an id prefix) and clear the screen |
+| `/permissions` | Show the current mode and effective rules (with sources) |
+| `/cost` | Cumulative token usage, estimated cost, context usage |
+| `/remember <text>` | Append an entry to the project's cross-session memory (`MEMORY.md`) |
+| `/rewind [n]` | Rewind the session to before the n-th last user message (default 1) and persist a `rewind` entry |
+| `/init` | Preset prompt that has the agent analyze the repo and write `MOGONG.md` |
+| `/exit` | Quit |
+
+**Custom commands**: `.mogong/commands/<name>.md` (project) and `~/.mogong/commands/<name>.md` (user; project wins on conflict). Optional frontmatter (`description`, `argument-hint`); the body is a prompt template where `$ARGUMENTS` is replaced by the invocation arguments, e.g.:
+
+```markdown
+---
+description: Review the current staged changes
+---
+Review the staged changes (git diff --cached), focusing on correctness, edge cases and
+security. For each issue give file:line and a suggested fix.
+Extra requirements: $ARGUMENTS
+```
+
+Input parsing: only text starting with `/` whose first token matches a registered command (built-in, MCP prompt, or custom) is treated as a command; anything else is a normal prompt (so paths like `/etc/hosts` are not swallowed).
+
+**MCP prompts**: commands generated by the MCP manager have source `mcp` (lower precedence than built-ins, higher than custom commands) and are marked `（MCP）` in `/help`.
+
+### 5.8.4 Skills
+
+`.mogong/skills/<name>/SKILL.md` (project), `~/.mogong/skills/<name>/SKILL.md` (user) and skill dirs provided by plugins; frontmatter supports `name` / `description`; on name conflicts project > user > plugin. `loadSkillsIndex(cwd)` puts only the index (name, description, path) into the system prompt; when a task matches, the model `Read`s the body (progressive disclosure).
+
+### 5.8.5 Plugins (`src/plugins/registry.ts`)
+
+A plugin is a directory with a `plugin.json` manifest at `.mogong/plugins/<dir>/plugin.json` (project) or `~/.mogong/plugins/<dir>/plugin.json` (user; project wins on name conflicts). Manifest fields:
+
+```jsonc
+{
+  "name": "my-plugin",            // defaults to the directory name
+  "version": "0.1.0",
+  "description": "...",
+  "enabled": true,                // false = ignored
+  "commands": "commands",         // custom command dir (relative to the plugin dir, default commands)
+  "skills": "skills",             // skills dir (default skills)
+  "hooks": { "PostToolUse": [ /* same shape as settings.hooks */ ] },
+  "mcpServers": { "svc": { "command": "node", "args": ["srv.js"] } }
+}
+```
+
+- A plugin's `commands/` and `skills/` feed custom commands and the Skills index (source `plugin`, lower precedence than project and user commands)
+- `applyPluginSettings(settings, cwd)` merges plugin `hooks` / `mcpServers` into the effective settings (user settings come last and win; for `mcpServers` the user's entry overrides the plugin's)
+- Plugins are manifest + directory conventions only: no arbitrary code execution, no separate runtime
+
+**Plugin management (`src/plugins/install.ts`)**:
+
+- `mogong plugin list`: lists every plugin under `~/.mogong/plugins` (including `enabled: false` entries)
+- `mogong plugin search <query>`: reads a plugin index (`settings.pluginRegistry` or `MOGONG_PLUGIN_REGISTRY`; local path / `file://` / http(s) URL) and filters by name and description; index format `{ "plugins": [{ "name", "version?", "description?", "url?" | "path?" }] }`
+- `mogong plugin add <spec>`: `spec` is a local directory (copied with `fs.cpSync`, skipping `.git`), a git URL (`git clone --depth 1` into a temp dir, then copied) or a registry name; installs to `~/.mogong/plugins/<plugin.json name>` and refuses to overwrite an existing plugin
+- `mogong plugin remove <name>`: matches by directory name or manifest name and only deletes directories under `~/.mogong/plugins/`
+- There is no hosted marketplace: the index is just a JSON file hosted by a team or community
+
+### 5.8.6 ACP Server (`src/acp/server.ts`)
+
+`mogong acp` serves the Agent Client Protocol to editors / IDEs as NDJSON JSON-RPC 2.0 over stdio:
+
+- Requests: `initialize` (returns `protocolVersion: 1`, `agentCapabilities: { loadSession: false, promptCapabilities: { image: false, audio: false, embeddedContext: false } }`, `agentInfo`), `session/new` (loads settings / plugins / MCP for the cwd, resolves the model and creates an `AgentRuntime`, returns `sessionId`; merges ACP `mcpServers`), `session/prompt` (extracts text / resource_link / resource blocks, runs `runtime.send`, returns `{ stopReason }` one of `end_turn | max_tokens | max_turn_requests | refusal | cancelled`), `session/cancel` (notification, calls `runtime.abort()`)
+- Notifications: `session/update` — `agent_message_chunk` / `agent_thought_chunk` (text/thinking deltas and notices), `tool_call` (`toolCallId = tool_use id`, kind mapping: Bash→execute, Write/Edit→edit, Read/WebFetch→read, Glob/Grep/WebSearch→search), `tool_call_update` (completed / failed with a content preview and `rawOutput`), `plan` (from TodoWrite)
+- Approvals: `AgentRuntime.approver` sends `session/request_permission` to the client (options `allow_once` / `allow_always` / `reject_once`) and maps the client's `outcome.selected.optionId` to approved / always / rejected; `outcome.cancelled` counts as rejected
+- Concurrency & shutdown: input lines are dispatched without blocking (so `session/cancel` and client responses are handled while a prompt runs); after stdin ends, in-flight requests finish writing their responses before sessions and MCP connections close
+- Not implemented: `session/load`, terminal execution proxy, client fs proxy (file tools operate locally in the session cwd)
+
+## 5.9 Session Storage (`src/session/store.ts`)
+
+### 5.9.1 Directory Layout
+
+```
+~/.mogong/
+├── settings.json               # global settings
+├── MOGONG.md                   # global memory
+├── commands/                   # global custom commands
+└── projects/
+    └── <basename>-<sha1(realpath(cwd)).slice(0,8)>/
+        └── <sessionId>.jsonl   # one file per session (sessionId = timestamp + random)
+```
+
+### 5.9.2 JSONL Entries
+
+```ts
+type SessionEntry =
+  | { type: 'meta'; sessionId: string; cwd: string; provider: string; model: string; createdAt: string }
+  | { type: 'message'; role: Role; content: ContentBlock[]; usage?: Usage; timestamp: string }
+  | { type: 'compact'; summary: string; kept: Message[]; dropped: number; timestamp: string }
+  | { type: 'rewind'; kept: Message[]; timestamp: string }   // history after a /rewind
+  | { type: 'usage'; usage: Usage; timestamp: string }   // usage without a message (e.g. subagents)
+```
+
+- Written synchronously with `appendFileSync`, one valid JSON per line; a crash can corrupt at most the last line (bad lines are skipped when reading)
+- Creating a session writes `meta` first; every message is persisted immediately afterwards (user messages, assistant messages, tool_result messages, compact, rewind, usage)
+
+### 5.9.3 Replay & Resume
+
+- `loadState(file)`: scans from the start; `message` entries append to `messages`; a `compact` entry resets to `[compactedSummaryMessage(summary), ...kept]`; a `rewind` entry resets to `kept` (a `/rewind`); usage = sum of all `message.usage` and `usage` entries
+- `listSessions(cwd)`: scans every `.jsonl` in the project directory, reads `meta` + the first user text as preview, newest mtime first
+- `latestSession(cwd)`: the newest mtime
+- Resume rebuilds the conversation history only; runtime state (todos, fileState) is not persisted
+- CLI: `-c/--continue`, `-r/--resume [id]`; TUI `/resume <id>`; print mode also writes session logs and includes `session_id` in JSON output
+
+## 5.10 UI Layer (`src/ui/`)
+
+### 5.10.1 Ink TUI (`app.tsx` + `components.tsx`)
+
+Layout and display conventions are in §3.3. Implementation notes:
+
+- Completed items go into Ink's `<Static>` (append-only, never redrawn, naturally lands in terminal scrollback); the dynamic area holds only the streaming assistant message / running tool / spinner
+- Event → UI mapping:
+
+| AgentEvent | UI behavior |
+|---|---|
+| `text_delta` / `thinking_delta` | Append to the dynamic streaming buffer |
+| `message` | Push the complete assistant message to the static area, clear the streaming buffer; refresh usage |
+| `tool_start` | Dynamic area shows `◐ Tool(summary)` |
+| `tool_end` | Push a tool item to the static area (`● name(summary)` + result preview); refresh the status bar |
+| `todos` | Push a todo-list item to the static area |
+| `compact` | System notice item |
+| `notice` | System notice item (info / warn / error) |
+| `done` | End the running state; the input box returns |
+
+- Streaming throttle: `text_delta` / `thinking_delta` accumulate in a buffer and flush together about every 40ms (the `message` event carries the complete message and discards the pending buffer), avoiding a re-render per token
+- Approval: the `Approver` callback pops the approval box through React state and returns a Promise; while the approval box is active the main input box has `isActive: false`
+- Input: controlled buffer `{value, cursor}`; arrow keys, Backspace/Delete, up/down history, Enter submits, pasted newlines converted; `Tab` completes slash commands (single match completes, multiple matches complete the common prefix); a trailing `\` + Enter inserts a newline (multiline input); while running Esc/Ctrl+C call `runtime.abort()`
+
+### 5.10.2 Headless Mode (`ui/print.ts`)
+
+- `--output-format text`: `text_delta` streams to stdout; `tool_start`/`tool_end`/`compact`/`notice` go to stderr; exit code 0 / 1
+- `--output-format json`: stdout gets `{result, session_id, usage, cost_usd?, num_turns, is_error}` once at the end
+- `--output-format stream-json`: stdout gets one JSON-encoded `AgentEvent` per line (an NDJSON event stream for editors / scripts); tool and notice logs still go to stderr
+- No interactive approval: the non-interactive Approver denies by default
+- Prompt source: the positional argument; or, when `-p` has none, non-TTY stdin
+
+## 5.11 CLI & Configuration
+
+### 5.11.1 Command Line
+
+```
+mogong [options] [prompt]
+
+  -p, --print                 headless mode (print the result and exit)
+      --output-format <fmt>   text | json | stream-json (print only; stream-json = NDJSON event stream)
+  -m, --model <name>          model (may be provider/model)
+      --provider <name>       provider (preset name or custom profile name)
+      --permission-mode <m>   default | acceptEdits | plan | bypassPermissions
+      --allowedTools <list>   comma-separated allow rules, e.g. "Bash(npm test:*),Read"
+      --disallowedTools <l>   comma-separated deny rules
+  -c, --continue              continue the latest session in this directory
+  -r, --resume [id]           resume a session (latest when omitted)
+      --max-turns <n>         max turns per request
+  -v, --version               version
+  -h, --help                  help
+
+Subcommands:
+  mogong sessions             list past sessions of this directory
+  mogong config               show effective settings, provider/model resolution and config file paths (keys redacted)
+  mogong mcp                  list MCP server status, tools, resources and prompts
+  mogong plugin <list|search|add|remove>  plugin management (index: pluginRegistry / MOGONG_PLUGIN_REGISTRY)
+  mogong acp                  run as an ACP server (stdio JSON-RPC)
+```
+
+Language: `--help`, argument / config errors, print-mode logs and key TUI strings switch between Chinese and English via `settings.language` (`zh` default | `en`) or `MOGONG_LANG`; the catalog lives in `src/i18n.ts`, and deeper diagnostics not yet covered remain Chinese.
+
+### 5.11.2 Configuration Layers & Merging
+
+Load order (later overrides earlier):
+
+1. `~/.mogong/settings.json` (global user)
+2. `<cwd>/.mogong/settings.json` (project, commit to git)
+3. `<cwd>/.mogong/settings.local.json` (project local, gitignored)
+4. `<cwd>/.mcp.json` (only `mcpServers` is read)
+5. Environment variables: `MOGONG_HOME`, `MOGONG_PROVIDER`, `MOGONG_MODEL`, `MOGONG_PERMISSION_MODE`, `MOGONG_API_KEY`, `MOGONG_LANG`, `MOGONG_PLUGIN_REGISTRY`
+6. CLI flags
+
+Merge rules: scalars are overridden; `providers.<name>` merges field by field (`headers`, `extraBody` merge by key); `permissions.{allow,deny,ask}` arrays concatenate; `hooks.<event>` arrays concatenate; `mcpServers` override by server name; `env` merges by key.
+
+### 5.11.3 Example Configuration
+
+```jsonc
+// ~/.mogong/settings.json
+{
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "providers": {
+    "deepseek": { "apiKeyEnv": "DEEPSEEK_API_KEY" },
+    "kimi":     { "apiKeyEnv": "MOONSHOT_API_KEY" },
+    "ollama":   { "model": "qwen3-coder:30b", "contextWindow": 32768, "streamUsage": false }
+  },
+  "permissions": {
+    "defaultMode": "default",
+    "allow": ["Bash(git status:*)", "Bash(git diff:*)", "Bash(npm test:*)"],
+    "deny":  ["Bash(git push --force:*)"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "./scripts/lint-changed.sh" }] }
+    ]
+  },
+  "mcpServers": {
+    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] }
+  },
+  "env": { "NODE_ENV": "test" },
+  "maxTokens": 8192,
+  "contextWindow": 128000,
+  "autoCompact": true,
+  "maxTurns": 100,
+  "language": "zh",
+  "webSearch": { "provider": "tavily", "apiKeyEnv": "TAVILY_API_KEY", "maxResults": 5 },
+  "pluginRegistry": "https://example.com/mogong-plugins.json"
+}
+```
+
+## 5.12 Source Layout
+
+```
+mogong/
+├── package.json  tsconfig.json  biome.json  .gitignore  LICENSE
+├── README.md  README.cn.md
+├── docs/                          design docs: index.md + 01–08 English (default); *.cn.md Chinese
+├── CONTRIBUTING.md  CODE_OF_CONDUCT.md  CHANGELOG.md
+├── .github/                       CI workflow (Node 20/22/24) + issue / PR templates
+├── examples/                      sample settings, custom command, hooks, mock script
+├── scripts/provider-smoke.ts      manual smoke test against a real endpoint (npm run smoke)
+├── src/
+│   ├── cli.ts                     entry: subcommands, bootstrap UI/print
+│   ├── cli-args.ts                CLI argument parsing and help text
+│   ├── core/
+│   │   ├── types.ts               messages / content blocks / stream events / Provider interface
+│   │   ├── messages.ts            message builders and serialization helpers
+│   │   ├── errors.ts              ProviderError / ConfigError / abort
+│   │   └── version.ts
+│   ├── config/
+│   │   ├── settings.ts            Settings types, loading, merging, resolution
+│   │   └── presets.ts             built-in provider presets and aliases
+│   ├── providers/
+│   │   ├── index.ts               createProvider factory
+│   │   ├── openai.ts              OpenAI-compatible adapter
+│   │   ├── ollama.ts              Ollama native /api/chat adapter
+│   │   ├── gemini.ts              Gemini generateContent adapter
+│   │   ├── fetch-retry.ts         shared retrying fetch
+│   │   ├── sse.ts                 SSE parser
+│   │   └── mock.ts                scripted mock provider
+│   ├── tools/
+│   │   ├── types.ts               Tool/ToolContext/defineTool/ToolRegistry
+│   │   ├── paths.ts               glob matching, directory walk, path resolution (case-insensitive on Windows)
+│   │   ├── file-state.ts          read state and staleness checks
+│   │   ├── read.ts write.ts edit.ts bash.ts glob.ts grep.ts todo.ts task.ts webfetch.ts websearch.ts
+│   │   └── index.ts               builtinTools
+│   ├── permissions/
+│   │   ├── rules.ts               rule parsing and matching
+│   │   └── engine.ts              PermissionEngine, modes, dangerous-command list
+│   ├── hooks/runner.ts
+│   ├── plugins/ registry.ts install.ts   manifest loading & merging; plugin management (list/search/add/remove)
+│   ├── mcp/ client.ts http-client.ts sse-client.ts oauth.ts common.ts manager.ts
+│   ├── acp/server.ts              ACP server (stdio NDJSON JSON-RPC)
+│   ├── i18n.ts                    zh/en message catalog and locale resolution (settings.language / MOGONG_LANG)
+│   ├── agent/
+│   │   ├── runtime.ts             AgentRuntime, subagents
+│   │   ├── loop.ts                runAgentLoop turn state machine
+│   │   ├── context.ts             system prompt, memory, token estimation, micro-compact
+│   │   ├── compaction.ts          full-compact summary
+│   │   ├── memory.ts              project-level cross-session memory (/remember)
+│   │   └── cost.ts                price table and cost estimation
+│   ├── commands/registry.ts       slash commands and custom commands
+│   ├── session/store.ts
+│   ├── ui/
+│   │   ├── app.tsx                Ink TUI main app
+│   │   ├── components.tsx         render components / input box / approval box / status bar
+│   │   └── print.ts               headless runner
+│   └── utils/ diff.ts frontmatter.ts  line-level diff; frontmatter parsing
+├── scripts/ provider-smoke.ts demo-cast.ts  real-endpoint smoke; generate an asciinema .cast demo
+└── tests/                         vitest suites (unit + MockProvider integration + MCP / SSE / OAuth fixtures + CLI smoke)
+```
+
+## 5.13 Test Strategy (vitest)
+
+| Layer | What is tested | How |
+|---|---|---|
+| Unit | Permission rule parsing/matching, decision order, modes | Plain function assertions |
+| Unit | Settings layer merging, provider/model resolution, preset merging | Temp dirs + fake env |
+| Unit | SSE parsing (multi-line data, CRLF, comments, UTF-8 across chunks, no trailing blank line) | Constructed `ReadableStream` |
+| Unit | OpenAI-compatible adapter: request body mapping, fragmented tool_calls assembly, reasoning field, usage, invalid JSON, retries & error mapping | Fake `fetchFn` returning SSE streams |
+| Unit | Tools: Read/Write/Edit (uniqueness, read-before-edit, staleness), Glob/Grep, Bash (timeout, non-zero exit, output truncation) | Temp working directory |
+| Unit | Memory loading & `@import`, token estimation (Chinese/English), micro/full compact | Temp dirs + MockProvider |
+| Unit | SessionStore: append, replay, compact reset, per-directory isolation, listing | Temp `MOGONG_HOME` |
+| Integration | **MockProvider drives the full loop**: scripted tool_use → real tools write files → final text; event sequence, session JSONL, usage | AgentRuntime + auto-approving Approver |
+| Integration | Permission denial, hook blocking (exit 2), abort (interrupted results appended), `maxTurns`, compaction trigger | Same as above |
+| Integration | Subagent Task (explore read-only, returns report) | MockProvider script |
+| Integration | MCP client: fixture stdio server tools/list, tools/call, failure isolation | Child process |
+| Integration | Parallel read-only scheduling: multiple read-only tools in one message run concurrently, results back-filled in order; writes stay serial | Custom sleep tools + `runAgentLoop` |
+| Unit | Native adapters: Ollama `/api/chat` (NDJSON) and Gemini `generateContent` (SSE) request mapping and stream parsing | Fake `fetchFn` |
+| Integration | Built-in slash commands, custom commands, plugin commands, SessionStart/Stop hooks, Skills index, `/remember`, `/rewind` | Temp dirs + MockProvider |
+| Integration | MCP Streamable HTTP: session header, JSON and SSE responses, close DELETE, resources / prompts, failure isolation | Local HTTP server fixture |
+| Integration | MCP legacy SSE: endpoint handshake, tool / resource / prompt calls | Local HTTP server fixture (long-lived SSE) |
+| Integration | MCP OAuth: metadata discovery, dynamic registration, PKCE check, 401 refresh retry, persisted token reuse | Local mock OAuth + MCP server |
+| Integration | WebSearch: Tavily / Brave / custom endpoint requests and parsing, missing-key error | Fake `fetchFn` |
+| Integration | Plugin install: local dir / registry install, list, remove and path checks | Temp directories |
+| Integration | ACP server: initialize, session/new, session/prompt, approval handshake, tool_call updates, error codes | PassThrough streams + MockProvider |
+| Unit | i18n: locale resolution precedence, zh/en switching and parameter substitution | Plain function assertions |
+| Smoke | CLI `-p` with the mock provider (text/json/stream-json output, exit codes), `mcp` / `plugin` / `acp` subcommands, English help and config errors | Child process running dist/cli.js |
+
+Principle: no test touches the network or needs a real API key; `MOGONG_HOME` points to a temp directory for isolation.
+
+---
