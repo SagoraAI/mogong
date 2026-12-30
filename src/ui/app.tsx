@@ -1,4 +1,4 @@
-import { Box, render, Static, useApp, useInput } from 'ink';
+import { Box, render, Static, useApp, useInput, useStdout } from 'ink';
 import { useEffect, useRef, useState } from 'react';
 import type { AgentEvent } from '../agent/loop.js';
 import type { AgentRuntime } from '../agent/runtime.js';
@@ -11,13 +11,17 @@ import type { ApprovalResponse } from '../permissions/engine.js';
 import {
   ApprovalPrompt,
   type ApprovalState,
+  approvalRows,
   EMPTY_LIVE,
   InputBox,
   ItemView,
+  itemRows,
   type LiveState,
   LiveView,
+  liveRows,
   resultPreview,
   StatusBar,
+  statusRows,
   type TranscriptItem,
 } from './components.js';
 
@@ -51,27 +55,74 @@ function readStats(runtime: AgentRuntime): StatsState {
   };
 }
 
+/** banner 第二行的计费/来源标签（对应 Claude Code 的 "API Usage Billing"） */
+function billingLabel(runtime: AgentRuntime): string {
+  const type = runtime.profile.type;
+  if (type === 'mock') return 'Mock';
+  if (type === 'ollama' || type === 'ollama-native') return 'Local';
+  const baseUrl = runtime.profile.baseUrl ?? '';
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(baseUrl)) return 'Local';
+  return 'API Usage Billing';
+}
+
 export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const { exit } = useApp();
-  const [items, setItems] = useState<TranscriptItem[]>([]);
+  const { stdout } = useStdout();
+  const idRef = useRef(1);
+  const nextId = (): number => idRef.current++;
+  const [items, setItems] = useState<TranscriptItem[]>(() => {
+    const banner: TranscriptItem[] = [
+      {
+        id: nextId(),
+        kind: 'banner',
+        version: VERSION,
+        provider: runtime.providerName,
+        model: runtime.model,
+        cwd: runtime.cwd,
+        billing: billingLabel(runtime),
+      },
+    ];
+    for (const w of warnings ?? []) {
+      banner.push({ id: nextId(), kind: 'system', level: 'warn', text: w });
+    }
+    return banner;
+  });
   const [generation, setGeneration] = useState(0);
   const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
   const [approval, setApproval] = useState<ApprovalState | null>(null);
   const [busy, setBusy] = useState(false);
   const [spinnerFrame, setSpinnerFrame] = useState(0);
   const [stats, setStats] = useState<StatsState>(() => readStats(runtime));
+  const [termSize, setTermSize] = useState(() => ({
+    columns: stdout.columns ?? 80,
+    rows: stdout.rows ?? 24,
+  }));
+  // 输入框初始高度：1 行输入 + 上下两条边框线
+  const [inputRowCount, setInputRowCount] = useState(3);
 
-  const idRef = useRef(1);
-  const nextId = (): number => idRef.current++;
   const busyRef = useRef(false);
   const liveRef = useRef<LiveState>(EMPTY_LIVE);
   const runningToolRef = useRef<{ name: string; summary: string } | null>(null);
   const approvalResolveRef = useRef<((resp: ApprovalResponse) => void) | null>(null);
   const initialPromptSentRef = useRef(false);
-  const bootstrappedRef = useRef(false);
+  const itemRowCacheRef = useRef<{ columns: number; rows: Map<number, number> }>({
+    columns: 0,
+    rows: new Map(),
+  });
   // 流式增量按 40ms 合并刷新，避免每个 token 都触发一次 React 重绘
   const pendingDeltasRef = useRef<{ text: string; thinking: string }>({ text: '', thinking: '' });
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ---- 终端尺寸（窗口缩放时重算底部分隔高度）----
+  useEffect(() => {
+    const onResize = (): void => {
+      setTermSize({ columns: stdout.columns ?? 80, rows: stdout.rows ?? 24 });
+    };
+    stdout.on('resize', onResize);
+    return () => {
+      stdout.off('resize', onResize);
+    };
+  }, [stdout]);
 
   const pushItem = (item: TranscriptItem): void => {
     setItems((prev) => [...prev, item]);
@@ -159,32 +210,10 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     return () => clearInterval(timer);
   }, [busy]);
 
-  // ---- 欢迎信息 / 告警（只做一次） ----
-  useEffect(() => {
-    if (bootstrappedRef.current) return;
-    bootstrappedRef.current = true;
-    const banner: TranscriptItem[] = [
-      {
-        id: nextId(),
-        kind: 'system',
-        level: 'info',
-        text: [
-          `墨工 Mogong v${VERSION} — ${runtime.providerName}/${runtime.model}`,
-          t('tui.workdir', { cwd: runtime.cwd }),
-          t('tui.welcomeHint'),
-        ].join('\n'),
-      },
-    ];
-    for (const w of warnings ?? []) {
-      banner.push({ id: nextId(), kind: 'system', level: 'warn', text: w });
-    }
-    setItems((prev) => [...banner, ...prev]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // ---- 清屏（/clear、/resume）----
   const clearTranscript = (): void => {
     process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+    itemRowCacheRef.current.rows.clear();
     setGeneration((g) => g + 1);
     setItems([]);
   };
@@ -349,12 +378,35 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const { columns, rows: termRows } = termSize;
+  const rowCache = itemRowCacheRef.current;
+  if (rowCache.columns !== columns) {
+    rowCache.columns = columns;
+    rowCache.rows.clear();
+  }
+  let staticRows = 0;
+  for (const item of items) {
+    let rowCount = rowCache.rows.get(item.id);
+    if (rowCount === undefined) {
+      rowCount = itemRows(item, columns);
+      rowCache.rows.set(item.id, rowCount);
+    }
+    staticRows += rowCount;
+  }
+  const dynamicRows =
+    liveRows(live, spinnerFrame, columns) +
+    (approval ? approvalRows(approval, columns) : 1 + inputRowCount) +
+    statusRows({ ...stats, busy, spinnerFrame }, columns);
+  // 预留 1 行给 Ink 非全屏输出末尾的换行光标行
+  const spacerRows = Math.max(0, termRows - staticRows - dynamicRows - 1);
+
   return (
     <Box flexDirection="column">
-      <Static key={generation} items={items}>
+      <Static key={generation} items={items} style={{ width: columns }}>
         {(item) => <ItemView key={item.id} item={item} />}
       </Static>
       <LiveView live={live} spinnerFrame={spinnerFrame} />
+      {spacerRows > 0 ? <Box height={spacerRows} flexShrink={0} /> : null}
       {approval ? (
         <ApprovalPrompt state={approval} />
       ) : (
@@ -369,6 +421,8 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
             onExit={() => exit()}
             complete={completeInput}
             placeholder={busy ? t('tui.placeholderBusy') : t('tui.placeholder')}
+            columns={columns}
+            onRowsChange={setInputRowCount}
           />
         </Box>
       )}

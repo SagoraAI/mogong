@@ -1,5 +1,7 @@
 import { Box, Text, useInput } from 'ink';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
+import stringWidth from 'string-width';
+import wrapAnsi from 'wrap-ansi';
 import { t } from '../i18n.js';
 import type { TodoItem } from '../tools/types.js';
 
@@ -50,7 +52,16 @@ export type TranscriptItem =
       durationMs: number;
     }
   | { id: number; kind: 'todos'; todos: TodoItem[] }
-  | { id: number; kind: 'system'; level: 'info' | 'warn' | 'error'; text: string };
+  | { id: number; kind: 'system'; level: 'info' | 'warn' | 'error'; text: string }
+  | {
+      id: number;
+      kind: 'banner';
+      version: string;
+      provider: string;
+      model: string;
+      cwd: string;
+      billing: string;
+    };
 
 export interface LiveState {
   assistantText: string;
@@ -66,8 +77,31 @@ export interface ApprovalState {
   reason?: string;
 }
 
+/** 提线木偶「木头人」：提线板 + 木偶，呼应「墨工」的手艺意象 */
+export const LOGO_ART = ['  (o_o)', ' ───┼───', '   / \\'].join('\n');
+
 export function ItemView({ item }: { item: TranscriptItem }) {
   switch (item.kind) {
+    case 'banner':
+      return (
+        <Box marginTop={1} flexDirection="row" alignItems="center">
+          <Box flexShrink={0}>
+            <Text color="yellow">{LOGO_ART}</Text>
+          </Box>
+          <Box marginLeft={2} flexDirection="column" flexShrink={1}>
+            <Text>
+              <Text bold color="cyan">
+                墨工 Mogong
+              </Text>
+              <Text dimColor> v{item.version}</Text>
+            </Text>
+            <Text dimColor>
+              {item.provider}/{item.model} · {item.billing}
+            </Text>
+            <Text dimColor>{item.cwd}</Text>
+          </Box>
+        </Box>
+      );
     case 'user':
       return (
         <Box marginTop={1}>
@@ -191,10 +225,10 @@ export function StatusBar(props: StatusBarProps) {
   const pct = Math.round(Math.max(0, Math.min(1, props.contextRatio)) * 100);
   return (
     <Box justifyContent="space-between" width="100%" marginTop={1}>
-      <Text dimColor>
+      <Text dimColor wrap="truncate-end">
         ✻ mogong v{props.version} · {props.provider}/{props.model} · {props.mode}
       </Text>
-      <Text dimColor>
+      <Text dimColor wrap="truncate-end">
         {props.busy ? `${SPINNER[props.spinnerFrame % SPINNER.length]} ${t('tui.runningStatus')} · ` : ''}↑
         {formatTokens(props.inputTokens)} ↓{formatTokens(props.outputTokens)} · ctx {pct}% · {props.sessionId}
       </Text>
@@ -211,17 +245,42 @@ export interface InputBoxProps {
   /** Tab 补全：返回补全后的整行文本，undefined 表示无可补全 */
   complete?: (value: string) => string | undefined;
   placeholder?: string;
+  /** 终端列数，用于估算输入框高度 */
+  columns: number;
+  /** 输入框高度变化（行数，含自动换行与上下边框） */
+  onRowsChange?: (rows: number) => void;
 }
 
-export function InputBox({ active, busy, onSubmit, onAbort, onExit, complete, placeholder }: InputBoxProps) {
+export function InputBox({
+  active,
+  busy,
+  onSubmit,
+  onAbort,
+  onExit,
+  complete,
+  placeholder,
+  columns,
+  onRowsChange,
+}: InputBoxProps) {
   const [value, setValue] = useState('');
   const [cursor, setCursor] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
   const chars = Array.from(value);
 
+  const display = chars.length > 0 ? chars.join('') : (placeholder ?? '');
+  // 输入框上下两条横线（边框）占 2 行
+  const rows = inputRows(display, columns) + 2;
+  useLayoutEffect(() => {
+    onRowsChange?.(rows);
+  }, [rows, onRowsChange]);
+
   const setBuffer = (next: string[], nextCursor: number): void => {
-    setValue(next.join(''));
+    const nextText = next.join('');
+    const nextDisplay = nextText.length > 0 ? nextText : (placeholder ?? '');
+    // 同步通知父组件输入框高度（含边框），让 spacer 在同一帧更新，避免终端滚屏
+    onRowsChange?.(inputRows(nextDisplay, columns) + 2);
+    setValue(nextText);
     setCursor(Math.max(0, Math.min(nextCursor, next.length)));
   };
 
@@ -330,13 +389,19 @@ export function InputBox({ active, busy, onSubmit, onAbort, onExit, complete, pl
     { isActive: active },
   );
 
+  const border = '─'.repeat(Math.max(1, columns));
+
   if (!active) {
     return (
-      <Box>
-        <Text color="cyan" bold>
-          ❯{' '}
-        </Text>
-        <Text dimColor>{chars.length > 0 ? chars.join('') : (placeholder ?? '')}</Text>
+      <Box flexDirection="column">
+        <Text dimColor>{border}</Text>
+        <Box>
+          <Text color="cyan" bold>
+            ❯{' '}
+          </Text>
+          <Text dimColor>{chars.length > 0 ? chars.join('') : (placeholder ?? '')}</Text>
+        </Box>
+        <Text dimColor>{border}</Text>
       </Box>
     );
   }
@@ -345,15 +410,110 @@ export function InputBox({ active, busy, onSubmit, onAbort, onExit, complete, pl
   const atCursor = chars[cursor] ?? ' ';
   const after = chars.slice(cursor + 1).join('');
   return (
-    <Box>
-      <Text color="cyan" bold>
-        ❯{' '}
-      </Text>
-      <Text>
-        {before}
-        <Text inverse>{atCursor}</Text>
-        {after}
-      </Text>
+    <Box flexDirection="column">
+      <Text dimColor>{border}</Text>
+      <Box>
+        <Text color="cyan" bold>
+          ❯{' '}
+        </Text>
+        <Text>
+          {before}
+          <Text inverse>{atCursor}</Text>
+          {after}
+        </Text>
+      </Box>
+      <Text dimColor>{border}</Text>
     </Box>
   );
+}
+
+// ---- 终端行高估算 ----
+// Ink 的非全屏渲染会在动态区域末尾附带一个换行，输入区要钉在终端底部，需要按当前
+// 终端尺寸为静态记录和动态区域分别算出行数，再在中间填充空白行（spacer）。
+const LOGO_LINES = LOGO_ART.split('\n');
+const LOGO_WIDTH = Math.max(...LOGO_LINES.map((line) => stringWidth(line)));
+const PROMPT_WIDTH = stringWidth('❯ ');
+
+/** 与 Ink Text 自动换行（trim:false, hard:true）一致的行数 */
+export function wrapLines(text: string, width: number): number {
+  return wrapAnsi(text, Math.max(1, width), { trim: false, hard: true }).split('\n').length;
+}
+
+export function inputRows(display: string, columns: number): number {
+  return wrapLines(display, columns - PROMPT_WIDTH);
+}
+
+export function itemRows(item: TranscriptItem, columns: number): number {
+  switch (item.kind) {
+    case 'banner': {
+      const rightWidth = Math.max(1, columns - LOGO_WIDTH - 2);
+      const rightLines =
+        wrapLines(`墨工 Mogong v${item.version}`, rightWidth) +
+        wrapLines(`${item.provider}/${item.model} · ${item.billing}`, rightWidth) +
+        wrapLines(item.cwd, rightWidth);
+      return 1 + Math.max(LOGO_LINES.length, rightLines);
+    }
+    case 'user':
+      return 1 + wrapLines(`❯ ${item.text}`, columns);
+    case 'assistant': {
+      let rows = 1;
+      if (item.thinking) {
+        rows += wrapLines(`✻ ${t('tui.thinking')}${truncate(oneLine(item.thinking), 160)}`, columns);
+      }
+      if (item.text) rows += wrapLines(item.text, columns);
+      return rows;
+    }
+    case 'tool': {
+      let title = `● ${item.name}(${item.summary})`;
+      if (item.durationMs > 0) title += ` · ${formatDuration(item.durationMs)}`;
+      if (item.status === 'denied') title += ` · ${t('tui.denied')}`;
+      let rows = 1 + wrapLines(title, columns);
+      for (const [i, line] of item.preview.entries()) {
+        rows += wrapLines(`${i === 0 ? '  ⎿ ' : '    '}${line}`, columns);
+      }
+      return rows;
+    }
+    case 'todos': {
+      let rows = 1;
+      for (const todo of item.todos) {
+        const icon = todo.status === 'completed' ? '☑' : todo.status === 'in_progress' ? '◐' : '☐';
+        const active = todo.status === 'in_progress' && todo.activeForm ? `（${todo.activeForm}）` : '';
+        rows += wrapLines(`${icon} ${todo.content}${active}`, columns);
+      }
+      return rows;
+    }
+    case 'system': {
+      const prefix = item.level === 'error' ? '✖' : item.level === 'warn' ? '⚠' : 'ℹ';
+      return 1 + wrapLines(`${prefix} ${item.text}`, columns);
+    }
+  }
+}
+
+export function liveRows(live: LiveState, spinnerFrame: number, columns: number): number {
+  if (!live.tool && !live.thinking && !live.assistantText) return 0;
+  let rows = 1;
+  if (live.tool) {
+    rows += wrapLines(`${SPINNER[spinnerFrame % SPINNER.length]} ${live.tool.name}(${live.tool.summary})`, columns);
+  }
+  if (live.thinking) {
+    rows += wrapLines(`✻ ${truncate(oneLine(live.thinking), 240)}`, columns);
+  }
+  if (live.assistantText) rows += wrapLines(live.assistantText, columns);
+  return rows;
+}
+
+export function approvalRows(state: ApprovalState | null, columns: number): number {
+  if (!state) return 0;
+  const inner = Math.max(1, columns - 4);
+  let rows = 1 + 2; // marginTop + 上下边框
+  rows += wrapLines(t('tui.approvalTitle', { tool: state.toolName }), inner);
+  rows += wrapLines(state.summary, inner);
+  if (state.reason) rows += wrapLines(state.reason, inner);
+  rows += wrapLines(t('tui.approvalHint'), inner);
+  return rows;
+}
+
+export function statusRows(_props: StatusBarProps, _columns: number): number {
+  // marginTop + 单行（超宽时两端文字截断，不换行）
+  return 2;
 }
