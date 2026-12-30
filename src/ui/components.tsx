@@ -211,6 +211,8 @@ export function ApprovalPrompt({ state }: { state: ApprovalState }) {
 export interface ModelOption {
   provider: string;
   model: string;
+  /** 展示用模型名（如 deepseek-flash[1m]），缺省用实际 model */
+  displayModel?: string;
   current: boolean;
 }
 
@@ -220,7 +222,7 @@ export interface ModelPickerState {
 }
 
 function modelOptionText(opt: ModelOption): string {
-  return `${opt.provider}/${opt.model}${opt.current ? ` ${t('tui.modelCurrent')}` : ''}`;
+  return `${opt.provider}/${opt.displayModel ?? opt.model}${opt.current ? ` ${t('tui.modelCurrent')}` : ''}`;
 }
 
 export function ModelPicker({ state }: { state: ModelPickerState }) {

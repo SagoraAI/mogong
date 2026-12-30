@@ -5,6 +5,7 @@ import type { AgentRuntime } from '../agent/runtime.js';
 import { type CommandResult, findSlashCommand, listCommands } from '../commands/registry.js';
 import { errorMessage } from '../core/errors.js';
 import { textOf, thinkingOf } from '../core/messages.js';
+import { formatModelLabel } from '../core/model-label.js';
 import { VERSION } from '../core/version.js';
 import { t } from '../i18n.js';
 import type { ApprovalResponse } from '../permissions/engine.js';
@@ -51,7 +52,7 @@ function readStats(runtime: AgentRuntime): StatsState {
   return {
     version: VERSION,
     provider: runtime.providerName,
-    model: runtime.model,
+    model: formatModelLabel(runtime.model, runtime.contextWindow),
     mode: runtime.permissions.mode,
     inputTokens: runtime.usage.inputTokens,
     outputTokens: runtime.usage.outputTokens,
@@ -82,7 +83,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         kind: 'banner',
         version: VERSION,
         provider: runtime.providerName,
-        model: runtime.model,
+        model: formatModelLabel(runtime.model, runtime.contextWindow),
         cwd: runtime.cwd,
         billing: billingLabel(runtime),
       },
@@ -219,6 +220,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     const options: ModelOption[] = models.map((model) => ({
       provider: runtime.providerName,
       model,
+      displayModel: formatModelLabel(model, runtime.contextWindow),
       current: model === runtime.model,
     }));
     const index = Math.max(
@@ -239,7 +241,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         level: 'info',
         text: t('tui.modelSwitched', {
           provider: resolved.providerName,
-          model: resolved.model,
+          model: formatModelLabel(resolved.model, resolved.contextWindow),
           window: resolved.contextWindow,
           maxTokens: resolved.maxTokens,
         }),
