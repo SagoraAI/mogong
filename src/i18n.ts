@@ -1,0 +1,175 @@
+export type Locale = 'zh' | 'en';
+
+let currentLocale: Locale = 'zh';
+
+export function setLocale(locale: Locale): void {
+  currentLocale = locale;
+}
+
+export function getLocale(): Locale {
+  return currentLocale;
+}
+
+/**
+ * 解析界面语言：settings.language 优先，其次 MOGONG_LANG / MOGONG_LANGUAGE，默认中文。
+ * 以 "en" 开头（如 en、en-US）视为英文，其余视为中文。
+ */
+export function resolveLocale(
+  settings?: { language?: string } | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Locale {
+  const raw = settings?.language?.trim() || env.MOGONG_LANG || env.MOGONG_LANGUAGE || '';
+  if (!raw) return 'zh';
+  return raw.toLowerCase().startsWith('en') ? 'en' : 'zh';
+}
+
+/** [中文, English] */
+const MESSAGES = {
+  // CLI 顶层
+  'cli.errorPrefix': ['错误：', 'Error: '],
+  'cli.configErrorPrefix': ['配置错误：', 'Config error: '],
+  'cli.fatalPrefix': ['致命错误：', 'Fatal error: '],
+  'cli.needPrompt': [
+    '错误：-p 模式需要提示词（作为参数传入，或通过 stdin 管道输入）。',
+    'Error: -p mode needs a prompt (pass it as an argument or pipe it via stdin).',
+  ],
+  // CLI 子命令
+  'cli.sessionsEmpty': ['当前目录还没有历史会话。', 'No saved sessions in this directory yet.'],
+  'cli.mcpNotConfigured': [
+    '未配置 MCP server。可在 settings.json 的 mcpServers 或项目 .mcp.json 中配置。',
+    'No MCP servers configured. Add them under mcpServers in settings.json or in the project .mcp.json.',
+  ],
+  'cli.mcpConnected': ['● {name}  已连接（{count} 个工具）', '● {name}  connected ({count} tools)'],
+  'cli.mcpExtra': [
+    '    资源：{resources} 个 · 提示词：{prompts} 个',
+    '    resources: {resources} · prompts: {prompts}',
+  ],
+  'cli.mcpDisconnected': ['○ {name}  未连接：{error}', '○ {name}  disconnected: {error}'],
+  'cli.mcpResourceLine': ['    - 资源 {uri}', '    - resource {uri}'],
+  'cli.mcpPromptLine': ['    - 提示词 {name}', '    - prompt {name}'],
+  'cli.resumeNoSession': ['当前目录还没有可恢复的会话。', 'No resumable session in this directory yet.'],
+  'cli.resumeNotFound': [
+    '找不到会话 "{id}"（用 mogong sessions 查看可用会话）。',
+    'Session "{id}" not found (use mogong sessions to list sessions).',
+  ],
+  // 插件子命令
+  'cli.pluginUsage': [
+    '用法：mogong plugin <list | search <关键词> | add <本地目录 | git URL | 名称> | remove <名称>>',
+    'Usage: mogong plugin <list | search <query> | add <local dir | git URL | name> | remove <name>>',
+  ],
+  'cli.pluginListEmpty': ['尚未安装任何插件（~/.mogong/plugins）。', 'No plugins installed yet (~/.mogong/plugins).'],
+  'cli.pluginListHeader': ['已安装插件（共 {count} 个）：', 'Installed plugins ({count}):'],
+  'cli.pluginDisabled': ['已停用', 'disabled'],
+  'cli.pluginSearchUsage': ['用法：mogong plugin search <关键词>', 'Usage: mogong plugin search <query>'],
+  'cli.pluginSearchNoRegistry': [
+    '未配置插件索引：请在 settings.json 设置 pluginRegistry，或设置环境变量 MOGONG_PLUGIN_REGISTRY（本地文件路径或 URL）。',
+    'No plugin registry configured: set pluginRegistry in settings.json or MOGONG_PLUGIN_REGISTRY (local path or URL).',
+  ],
+  'cli.pluginSearchEmpty': ['没有匹配的插件。', 'No matching plugins.'],
+  'cli.pluginInstalled': ['已安装插件 {name}{version} 到 {dir}', 'Installed plugin {name}{version} to {dir}'],
+  'cli.pluginRemoved': ['已卸载插件 {name}（{dir}）', 'Removed plugin {name} ({dir})'],
+  'cli.pluginNotFound': ['未找到已安装的插件 {name}。', 'Plugin {name} is not installed.'],
+  'cli.pluginAddUsage': [
+    '用法：mogong plugin add <本地目录 | git URL | 索引中的插件名>',
+    'Usage: mogong plugin add <local dir | git URL | registry name>',
+  ],
+  'cli.pluginRemoveUsage': ['用法：mogong plugin remove <插件名>', 'Usage: mogong plugin remove <name>'],
+  // CLI 参数
+  'args.missingValue': ['参数 {flag} 需要一个值。', 'Option {flag} requires a value.'],
+  'args.unknown': ['未知参数：{arg}（用 --help 查看用法）', 'Unknown option: {arg} (see --help)'],
+  'args.badOutputFormat': [
+    '--output-format 只支持 text、json 或 stream-json，收到 "{value}"。',
+    '--output-format supports only text, json, or stream-json; got "{value}".',
+  ],
+  'args.badPermissionMode': [
+    '无效的权限模式 "{value}"。可选：{modes}',
+    'Invalid permission mode "{value}". Valid values: {modes}',
+  ],
+  'args.badMaxTurns': ['--max-turns 需要一个正整数。', '--max-turns requires a positive integer.'],
+  // 配置解析
+  'settings.noProvider': [
+    [
+      '未配置模型 provider：找不到可用的 provider。可以这样配置：',
+      '  1) 导出任一内置预设的 Key 环境变量，例如：export DEEPSEEK_API_KEY=sk-...',
+      '  2) 或在 ~/.mogong/settings.json 中设置 "provider": "deepseek" 与 "providers": {...}',
+      '  3) 或命令行指定 --provider <name>（可用预设：{presets}）',
+      '  （示例：export OPENAI_API_KEY=... 后重试；当前 MOGONG_HOME={home}）',
+    ].join('\n'),
+    [
+      'No model provider configured: no usable provider found. Configure one by:',
+      '  1) Exporting a built-in preset API key, e.g. export DEEPSEEK_API_KEY=sk-...',
+      '  2) Or setting "provider": "deepseek" and "providers": {...} in ~/.mogong/settings.json',
+      '  3) Or passing --provider <name> (available presets: {presets})',
+      '  (e.g. export OPENAI_API_KEY=... and retry; current MOGONG_HOME={home})',
+    ].join('\n'),
+  ],
+  'settings.unknownProvider': [
+    '未知的 provider "{provider}"。可用预设：{presets}；或在 ~/.mogong/settings.json 的 providers 中自定义该 profile。',
+    'Unknown provider "{provider}". Available presets: {presets}; or define this profile under providers in ~/.mogong/settings.json.',
+  ],
+  'settings.missingModel': [
+    '未指定模型：provider "{provider}" 没有默认模型。请用 --model 指定，或在 settings.json 设置 "model" / providers.{provider}.model，或设置环境变量 MOGONG_MODEL。',
+    'No model specified: provider "{provider}" has no default model. Pass --model, or set "model" / providers.{provider}.model in settings.json, or set MOGONG_MODEL.',
+  ],
+  'settings.unreadableConfig': ['无法读取配置文件 {file}：{error}', 'Cannot read config file {file}: {error}'],
+  'settings.invalidJson': [
+    '配置文件不是合法 JSON：{file}（{error}）',
+    'Config file is not valid JSON: {file} ({error})',
+  ],
+  'settings.topLevelNotObject': [
+    '配置文件顶层必须是 JSON 对象：{file}',
+    'Config file must have a JSON object at the top level: {file}',
+  ],
+  // print 模式日志
+  'print.toolEnd': ['[tool] {name}: {status}{denied} ({ms}ms)', '[tool] {name}: {status}{denied} ({ms}ms)'],
+  'print.denied': [' (denied)', ' (denied)'],
+  'print.compact': ['[compact] 已压缩 {dropped} 条历史消息', '[compact] compacted {dropped} history messages'],
+  // TUI
+  'tui.workdir': ['工作目录：{cwd}', 'Working directory: {cwd}'],
+  'tui.welcomeHint': [
+    '输入消息开始对话；/help 查看命令；Esc / Ctrl+C 可中断当前任务。',
+    'Type a message to start; /help lists commands; Esc / Ctrl+C interrupts the current task.',
+  ],
+  'tui.placeholder': ['输入消息，/help 查看命令…', 'Type a message, /help for commands…'],
+  'tui.placeholderBusy': ['运行中…（esc 中断）', 'Running… (esc to interrupt)'],
+  'tui.compacted': [
+    '已压缩上下文：丢弃 {dropped} 条历史消息，保留摘要（{len} 字）。',
+    'Context compacted: dropped {dropped} history messages, kept a summary ({len} chars).',
+  ],
+  'tui.runEnded': ['运行已结束', 'Run finished'],
+  'tui.commandError': ['命令执行出错：{error}', 'Command failed: {error}'],
+  'tui.thinking': ['思考：', 'Thinking: '],
+  'tui.denied': ['已拒绝', 'denied'],
+  'tui.moreLines': ['…（共 {n} 行）', '… ({n} lines)'],
+  'tui.noOutput': ['(无输出)', '(no output)'],
+  'tui.approvalTitle': ['需要授权：{tool}', 'Approval required: {tool}'],
+  'tui.approvalHint': [
+    'y/Enter 允许一次 · a 本次会话总是允许 · n/Esc 拒绝',
+    'y/Enter allow once · a always allow this session · n/Esc deny',
+  ],
+  'tui.runningStatus': ['运行中(esc 中断)', 'running (esc to interrupt)'],
+  'tui.helpHeader': ['可用命令：', 'Available commands:'],
+  'tui.helpShortcuts': [
+    '快捷键：Enter 发送 · 行尾 \\ + Enter 换行 · Tab 补全命令 · Esc/Ctrl+C 中断 · 空闲时 Ctrl+C 清空输入 / 再按退出 · Ctrl+D 退出',
+    'Keys: Enter send · trailing \\ + Enter newline · Tab completes commands · Esc/Ctrl+C interrupt · idle Ctrl+C clears input / again exits · Ctrl+D exits',
+  ],
+  'tui.customSuffix': ['（{kind}自定义）', ' ({kind} custom)'],
+  'tui.kindProject': ['项目', 'project'],
+  'tui.kindUser': ['用户', 'user'],
+  'tui.kindPlugin': ['插件', 'plugin'],
+  'tui.kindMcp': ['MCP', 'MCP'],
+} as const satisfies Record<string, readonly [string, string]>;
+
+export type MessageKey = keyof typeof MESSAGES;
+
+/** 取当前语言的文案，并替换 {name} 占位符 */
+export function t(key: MessageKey, params?: Record<string, string | number>): string {
+  const entry = MESSAGES[key];
+  let text: string = entry[currentLocale === 'en' ? 1 : 0];
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      text = text.replaceAll(`{${k}}`, String(v));
+    }
+  }
+  return text;
+}
