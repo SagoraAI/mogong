@@ -630,16 +630,17 @@ type SessionEntry =
 
 Layout and display conventions are in §3.3. Implementation notes:
 
-- Completed items go into Ink's `<Static>` (append-only, never redrawn, naturally lands in terminal scrollback); the dynamic area holds only the streaming assistant message / running tool / spinner
+- Transcript viewport: completed items are rendered in an in-app scrollable viewport (fixed height, `overflow="hidden"`, inner `marginTop` shifts by the scroll offset) instead of Ink `<Static>` scrollback; only the items intersecting the visible row range are rendered. The dynamic area below it holds the streaming assistant message / running tool / spinner, input area and status bar (row counts shared with the layout via `itemRows` / `liveRows` / `statusRows`)
+- Scrolling (`ui/scroll.ts`): sticky-follow at the bottom; `PageUp`/`PageDown` (one page minus one row), mouse wheel (SGR DECSET 1000 + 1006, 3 rows per tick; native text selection needs Shift), `Ctrl+Home` top, `Ctrl+End` bottom; when scrolled up a hint row appears directly below the viewport — `Jump to bottom · Ctrl+End` / `回到底部 · Ctrl+End`, or `N new messages · …` when user/assistant messages arrived while scrolled up (counted on `pushItem`), and a left click on that row also jumps to bottom. Sending a message jumps back to the bottom and resumes following; `/clear` resets the scroll state
 - Event → UI mapping:
 
 | AgentEvent | UI behavior |
 |---|---|
 | `text_delta` / `thinking_delta` | Append to the dynamic streaming buffer |
-| `message` | Push the complete assistant message to the static area, clear the streaming buffer; refresh usage |
+| `message` | Push the complete assistant message to the transcript, clear the streaming buffer; refresh usage |
 | `tool_start` | Dynamic area shows `◐ Tool(summary)` |
-| `tool_end` | Push a tool item to the static area (`● name(summary)` + result preview); refresh the status bar |
-| `todos` | Push a todo-list item to the static area |
+| `tool_end` | Push a tool item to the transcript (`● name(summary)` + result preview); refresh the status bar |
+| `todos` | Push a todo-list item to the transcript |
 | `compact` | System notice item |
 | `notice` | System notice item (info / warn / error) |
 | `done` | End the running state; the input box returns |
@@ -647,7 +648,7 @@ Layout and display conventions are in §3.3. Implementation notes:
 - Streaming throttle: `text_delta` / `thinking_delta` accumulate in a buffer and flush together about every 40ms (the `message` event carries the complete message and discards the pending buffer), avoiding a re-render per token
 - Approval: the `Approver` callback pops the approval box through React state and returns a Promise; while the approval box is active the main input box has `isActive: false`
 - Input: controlled atom buffer (`ui/input-buffer.ts`: `char` atoms plus `paste` atoms for collapsed pastes) with cursor; arrow keys, Backspace/Delete (deletes a whole paste placeholder at once), up/down history, Enter submits and expands paste placeholders back to their full text; `Tab` completes slash commands (single match completes, multiple matches complete the common prefix); a trailing `\` + Enter inserts a newline (multiline input); while running Esc/Ctrl+C call `runtime.abort()`
-- Paste: `runTui` enables bracketed paste (DECSET 2004, restored on exit), so the terminal wraps pasted text in `ESC[200~ … ESC[201~`; multi-line or >1000-char pastes collapse to a single placeholder atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]` (trailing newlines not counted) instead of auto-submitting; short single-line pastes insert inline; terminals without bracketed paste fall back to treating any data block containing a newline as a multi-line paste (no auto-submit); Ctrl+C during a paste cancels it
+- Paste: `runTui` enables bracketed paste (DECSET 2004, restored on exit), so the terminal wraps pasted text in `ESC[200~ … ESC[201~`; multi-line or >1000-char pastes collapse to a single placeholder atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]` (trailing newlines not counted) instead of auto-submitting; short single-line pastes insert inline; terminals without bracketed paste fall back to treating any data block containing a newline as a multi-line paste (no auto-submit), except a single-line block ending in `\r` which is fast typing + Enter (insert and submit); Ctrl+C during a paste cancels it
 
 ### 5.10.2 Headless Mode (`ui/print.ts`)
 
@@ -793,6 +794,7 @@ mogong/
 │   │   ├── app.tsx                Ink TUI main app
 │   │   ├── components.tsx         render components / input box / approval box / status bar
 │   │   ├── input-buffer.ts        input atoms: chars and collapsed paste placeholders
+│   │   ├── scroll.ts              transcript scroll layout + SGR mouse parsing
 │   │   └── print.ts               headless runner
 │   └── utils/ diff.ts frontmatter.ts  line-level diff; frontmatter parsing
 ├── scripts/ provider-smoke.ts demo-cast.ts  real-endpoint smoke; generate an asciinema .cast demo

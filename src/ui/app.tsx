@@ -1,4 +1,4 @@
-import { Box, render, Static, useApp, useInput, useStdout } from 'ink';
+import { Box, render, useApp, useInput, useStdout } from 'ink';
 import { useEffect, useRef, useState } from 'react';
 import type { AgentEvent } from '../agent/loop.js';
 import type { AgentRuntime } from '../agent/runtime.js';
@@ -18,6 +18,7 @@ import {
   InputBox,
   ItemView,
   itemRows,
+  JumpToBottomHint,
   type LiveState,
   LiveView,
   liveRows,
@@ -31,6 +32,7 @@ import {
   statusRows,
   type TranscriptItem,
 } from './components.js';
+import { computeScrollLayout, parseSgrMouse, visibleItemRange, WHEEL_SCROLL_LINES } from './scroll.js';
 
 export interface AppProps {
   runtime: AgentRuntime;
@@ -94,7 +96,9 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     }
     return banner;
   });
-  const [generation, setGeneration] = useState(0);
+  const [follow, setFollow] = useState(true);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [newSinceScroll, setNewSinceScroll] = useState(0);
   const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
   const [approval, setApproval] = useState<ApprovalState | null>(null);
   const [picker, setPicker] = useState<ModelPickerState | null>(null);
@@ -123,6 +127,40 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   // 流式增量按 40ms 合并刷新，避免每个 token 都触发一次 React 重绘
   const pendingDeltasRef = useRef<{ text: string; thinking: string }>({ text: '', thinking: '' });
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrolledUpRef = useRef(false);
+
+  // ---- 转录视口与滚动状态（应用内滚动，贴底时自动跟随最新输出）----
+  const { columns, rows: termRows } = termSize;
+  const rowCache = itemRowCacheRef.current;
+  if (rowCache.columns !== columns) {
+    rowCache.columns = columns;
+    rowCache.rows.clear();
+  }
+  const itemRowsList: number[] = items.map((item) => {
+    let rowCount = rowCache.rows.get(item.id);
+    if (rowCount === undefined) {
+      rowCount = itemRows(item, columns);
+      rowCache.rows.set(item.id, rowCount);
+    }
+    return rowCount;
+  });
+  const totalTranscriptRows = itemRowsList.reduce((sum, n) => sum + n, 0);
+  const contentBelowBase =
+    liveRows(live, spinnerFrame, columns) +
+    (approval ? approvalRows(approval, columns) : pickerRows(picker, columns) + 1 + inputRowCount) +
+    statusRows({ ...stats, busy, spinnerFrame }, columns);
+  const layout = computeScrollLayout({
+    termRows,
+    contentBelowRows: contentBelowBase,
+    totalRows: totalTranscriptRows,
+    follow,
+    scrollTop,
+  });
+  scrolledUpRef.current = !layout.effectiveFollow;
+  const range = visibleItemRange(itemRowsList, layout.effectiveScrollTop, layout.viewportRows);
+  const visibleItems = items.slice(range.first, range.last);
+  // 提示行紧跟在视口下方，换算成屏幕行号（1-based）用于判断点击位置
+  const hintScreenRow = termRows - (layout.viewportRows + layout.hintRows + contentBelowBase) + layout.viewportRows;
 
   // ---- 终端尺寸（窗口缩放时重算底部分隔高度）----
   useEffect(() => {
@@ -136,12 +174,66 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   }, [stdout]);
 
   const pushItem = (item: TranscriptItem): void => {
+    if (scrolledUpRef.current && (item.kind === 'user' || item.kind === 'assistant')) {
+      setNewSinceScroll((n) => n + 1);
+    }
     setItems((prev) => [...prev, item]);
   };
 
   const refreshStats = (): void => {
     setStats(readStats(runtime));
   };
+
+  // ---- 滚动操作（滚轮 / PgUp/PgDn / Ctrl+Home/Ctrl+End / 点击回底提示）----
+  const jumpToBottom = (): void => {
+    scrolledUpRef.current = false;
+    setFollow(true);
+    setScrollTop(layout.bottomTop);
+    setNewSinceScroll(0);
+  };
+
+  const scrollByRows = (delta: number): void => {
+    const base = layout.effectiveFollow ? layout.bottomTop : layout.effectiveScrollTop;
+    const next = Math.max(0, Math.min(layout.bottomTop, base + delta));
+    if (next >= layout.bottomTop) jumpToBottom();
+    else {
+      setFollow(false);
+      setScrollTop(next);
+    }
+  };
+
+  const scrollToTop = (): void => {
+    if (layout.bottomTop <= 0) {
+      jumpToBottom();
+      return;
+    }
+    setFollow(false);
+    setScrollTop(0);
+  };
+
+  useInput((input, key) => {
+    const mouse = parseSgrMouse(input);
+    if (mouse) {
+      if (mouse.wheel === 'up') scrollByRows(-WHEEL_SCROLL_LINES);
+      else if (mouse.wheel === 'down') scrollByRows(WHEEL_SCROLL_LINES);
+      else if (mouse.leftPress && layout.hintRows > 0 && mouse.y === hintScreenRow) jumpToBottom();
+      return;
+    }
+    const page = Math.max(1, layout.viewportRows - 1);
+    if (key.pageUp) {
+      scrollByRows(-page);
+      return;
+    }
+    if (key.pageDown) {
+      scrollByRows(page);
+      return;
+    }
+    if (key.ctrl && key.home) {
+      scrollToTop();
+      return;
+    }
+    if (key.ctrl && key.end) jumpToBottom();
+  });
 
   const setLiveState = (updater: (prev: LiveState) => LiveState): void => {
     const next = updater(liveRef.current);
@@ -306,9 +398,11 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
 
   // ---- 清屏（/clear、/resume）----
   const clearTranscript = (): void => {
-    process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
     itemRowCacheRef.current.rows.clear();
-    setGeneration((g) => g + 1);
+    scrolledUpRef.current = false;
+    setFollow(true);
+    setScrollTop(0);
+    setNewSinceScroll(0);
     setItems([]);
   };
 
@@ -316,6 +410,11 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const runAgentTurn = async (text: string): Promise<void> => {
     busyRef.current = true;
     setBusy(true);
+    // 发送消息时回到最新输出并恢复跟随
+    scrolledUpRef.current = false;
+    setFollow(true);
+    setScrollTop(0);
+    setNewSinceScroll(0);
     pushItem({ id: nextId(), kind: 'user', text });
     liveRef.current = EMPTY_LIVE;
     setLive(EMPTY_LIVE);
@@ -483,35 +582,19 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { columns, rows: termRows } = termSize;
-  const rowCache = itemRowCacheRef.current;
-  if (rowCache.columns !== columns) {
-    rowCache.columns = columns;
-    rowCache.rows.clear();
-  }
-  let staticRows = 0;
-  for (const item of items) {
-    let rowCount = rowCache.rows.get(item.id);
-    if (rowCount === undefined) {
-      rowCount = itemRows(item, columns);
-      rowCache.rows.set(item.id, rowCount);
-    }
-    staticRows += rowCount;
-  }
-  const dynamicRows =
-    liveRows(live, spinnerFrame, columns) +
-    (approval ? approvalRows(approval, columns) : pickerRows(picker, columns) + 1 + inputRowCount) +
-    statusRows({ ...stats, busy, spinnerFrame }, columns);
-  // 预留 1 行给 Ink 非全屏输出末尾的换行光标行
-  const spacerRows = Math.max(0, termRows - staticRows - dynamicRows - 1);
-
   return (
     <Box flexDirection="column">
-      <Static key={generation} items={items} style={{ width: columns }}>
-        {(item) => <ItemView key={item.id} item={item} />}
-      </Static>
+      {layout.viewportRows > 0 ? (
+        <Box height={layout.viewportRows} width={columns} overflow="hidden" flexDirection="column" flexShrink={0}>
+          <Box flexDirection="column" flexShrink={0} marginTop={-range.innerOffset}>
+            {visibleItems.map((item) => (
+              <ItemView key={item.id} item={item} />
+            ))}
+          </Box>
+        </Box>
+      ) : null}
+      {layout.hintRows > 0 ? <JumpToBottomHint columns={columns} newCount={newSinceScroll} /> : null}
       <LiveView live={live} spinnerFrame={spinnerFrame} />
-      {spacerRows > 0 ? <Box height={spacerRows} flexShrink={0} /> : null}
       {approval ? (
         <ApprovalPrompt state={approval} />
       ) : (
@@ -559,10 +642,11 @@ export interface RunTuiOptions {
 
 /** 启动交互式 TUI，直到用户退出 */
 export async function runTui(opts: RunTuiOptions): Promise<void> {
-  // 开启 bracketed paste（DECSET 2004）：终端会把粘贴内容用 ESC[200~ … ESC[201~ 包裹，
-  // InputBox 借此识别粘贴并折叠为占位符；退出时恢复
-  const enableBracketedPaste = Boolean(process.stdout.isTTY);
-  if (enableBracketedPaste) process.stdout.write('\x1b[?2004h');
+  // 终端模式（退出时恢复）：
+  // - bracketed paste（DECSET 2004）：粘贴内容被 ESC[200~ … ESC[201~ 包裹，InputBox 据此折叠为占位符
+  // - SGR 鼠标上报（DECSET 1000 + 1006）：滚轮滚动转录视口、点击回底提示跳转（原生文本选择需按住 Shift）
+  const enableTerminalModes = Boolean(process.stdout.isTTY);
+  if (enableTerminalModes) process.stdout.write('\x1b[?2004h\x1b[?1000h\x1b[?1006h');
   try {
     const instance = render(
       <App runtime={opts.runtime} initialPrompt={opts.initialPrompt} warnings={opts.warnings} />,
@@ -572,6 +656,6 @@ export async function runTui(opts: RunTuiOptions): Promise<void> {
     );
     await instance.waitUntilExit();
   } finally {
-    if (enableBracketedPaste) process.stdout.write('\x1b[?2004l');
+    if (enableTerminalModes) process.stdout.write('\x1b[?1006l\x1b[?1000l\x1b[?2004l');
   }
 }

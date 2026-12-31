@@ -626,16 +626,17 @@ type SessionEntry =
 
 布局与展示规范见 3.3。实现要点：
 
-- 已完成条目放 Ink `<Static>`（只追加不重绘，天然进入终端滚动历史）；动态区只保留“流式中的助手消息 / 运行中工具 / spinner”
+- 转录视口：已完成条目渲染在应用内可滚动视口中（固定高度 + `overflow="hidden"`，内层用负 `marginTop` 表示滚动偏移），只渲染与可见行区间相交的条目，不再使用 Ink `<Static>` 写入终端滚动历史；其下方动态区保留“流式中的助手消息 / 运行中工具 / spinner”、输入区与状态栏（行数计算与视口共用 `itemRows` / `liveRows` / `statusRows`）
+- 滚动（`ui/scroll.ts`）：贴底时自动跟随（sticky）；`PageUp`/`PageDown`（翻一页少一行）、鼠标滚轮（SGR 上报 DECSET 1000 + 1006，每格 3 行；原生文本选择需按 Shift）、`Ctrl+Home` 到顶部、`Ctrl+End` 回到底部；上滚时在视口正下方显示提示行 `回到底部 · Ctrl+End` / `Jump to bottom · Ctrl+End`，期间有新的用户/助手消息到达则显示 `N 条新消息 · …`（在 `pushItem` 计数），左键点击该行同样回到底部；发送消息会回到最新输出并恢复跟随；`/clear` 重置滚动状态
 - 事件 → 界面映射：
 
 | AgentEvent | UI 行为 |
 |---|---|
 | `text_delta` / `thinking_delta` | 追加到动态区流式缓冲 |
-| `message` | 完整 assistant 消息推入静态区，清空流式缓冲；刷新用量 |
+| `message` | 完整 assistant 消息推入转录区，清空流式缓冲；刷新用量 |
 | `tool_start` | 动态区显示 `◐ Tool(summary)` |
-| `tool_end` | 工具条目推入静态区（`● 名称(摘要)` + 结果预览）；刷新状态栏 |
-| `todos` | 待办列表条目推入静态区 |
+| `tool_end` | 工具条目推入转录区（`● 名称(摘要)` + 结果预览）；刷新状态栏 |
+| `todos` | 待办列表条目推入转录区 |
 | `compact` | 系统通知条目 |
 | `notice` | 系统通知条目（info / warn / error） |
 | `done` | 结束运行态，输入框恢复 |
@@ -643,7 +644,7 @@ type SessionEntry =
 - 流式节流：`text_delta` / `thinking_delta` 先累积到缓冲，约 40ms 合并刷新一次（`message` 事件到达时取完整消息并丢弃未刷新缓冲），避免逐 token 重绘
 - 审批：`Approver` 回调通过 React 状态弹出审批框并返回 Promise；审批框激活时主输入框 `isActive: false`
 - 输入：受控 atom 缓冲（`ui/input-buffer.ts`：普通 `char` atom + 折叠粘贴的 `paste` atom）与光标；方向键、Backspace/Delete（粘贴占位符整体删除）、上下历史、Enter 提交并把粘贴占位符展开为完整文本；`Tab` 补全 slash 命令（唯一匹配补全、多匹配补公共前缀）；行尾 `\` + Enter 换行（多行输入）；运行中 Esc/Ctrl+C 调 `runtime.abort()`
-- 粘贴：`runTui` 开启 bracketed paste（DECSET 2004，退出时恢复），终端会把粘贴内容用 `ESC[200~ … ESC[201~` 包裹；多行或超过 1000 字符的粘贴折叠为单个占位符 atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]`（末尾换行不计入行数），不再自动提交；短单行粘贴直接内联插入；不支持 bracketed paste 的终端回退为“含换行的数据块按多行粘贴处理”（不自动提交）；粘贴过程中按 Ctrl+C 取消本次粘贴
+- 粘贴：`runTui` 开启 bracketed paste（DECSET 2004，退出时恢复），终端会把粘贴内容用 `ESC[200~ … ESC[201~` 包裹；多行或超过 1000 字符的粘贴折叠为单个占位符 atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]`（末尾换行不计入行数），不再自动提交；短单行粘贴直接内联插入；不支持 bracketed paste 的终端回退为“含换行的数据块按多行粘贴处理”（不自动提交），但单行且以 `\r` 结尾的数据块视为“快速输入 + Enter”（插入并提交）；粘贴过程中按 Ctrl+C 取消本次粘贴
 
 ### 5.10.2 Headless 模式（`ui/print.ts`）
 
@@ -789,6 +790,7 @@ mogong/
 │   │   ├── app.tsx                Ink TUI 主应用
 │   │   ├── components.tsx         渲染组件 / 输入框 / 审批框 / 状态栏
 │   │   ├── input-buffer.ts        输入 atom：字符与折叠的粘贴占位符
+│   │   ├── scroll.ts              转录滚动布局 + SGR 鼠标解析
 │   │   └── print.ts                headless 运行器
 │   └── utils/ diff.ts frontmatter.ts  行级 diff；frontmatter 解析
 ├── scripts/ provider-smoke.ts demo-cast.ts  真实端点冒烟；生成 asciinema .cast 演示

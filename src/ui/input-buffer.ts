@@ -38,6 +38,17 @@ export function pasteExtraLines(text: string): number {
   return Math.max(0, trimmed.split('\n').length - 1);
 }
 
+/**
+ * 快速输入时终端可能把“短文本 + Enter(\\r)”合并成一个数据块发来：
+ * 若数据块只有单行文本并以 \\r 结尾，返回回车前的文本；否则返回 undefined（按多行粘贴处理）。
+ */
+export function trailingReturnText(input: string): string | undefined {
+  if (!input.endsWith('\r')) return undefined;
+  const text = input.slice(0, -1);
+  if (/[\r\n]/.test(text)) return undefined;
+  return text;
+}
+
 /** 多行或超长的粘贴折叠为占位符；短单行粘贴直接以普通字符插入 */
 export function shouldCollapsePaste(text: string): boolean {
   return text.includes('\n') || Array.from(text).length > PASTE_COLLAPSE_CHARS;
