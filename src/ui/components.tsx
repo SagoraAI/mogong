@@ -16,7 +16,9 @@ import {
   type PasteStreamState,
   shouldCollapsePaste,
   stepPasteStream,
+  trailingReturnText,
 } from './input-buffer.js';
+import { isSgrMouseInput } from './scroll.js';
 
 export const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
@@ -208,6 +210,23 @@ export function LiveView({ live, spinnerFrame }: { live: LiveState; spinnerFrame
   );
 }
 
+/** 转录视口上滚时显示的回底提示行（点击该行或 Ctrl+End 回到最新输出） */
+export function JumpToBottomHint({ columns, newCount }: { columns: number; newCount: number }) {
+  const text =
+    newCount <= 0
+      ? t('tui.jumpToBottom')
+      : newCount === 1
+        ? t('tui.jumpToBottomNewOne')
+        : t('tui.jumpToBottomNew', { n: newCount });
+  return (
+    <Box justifyContent="flex-end" width={columns} flexShrink={0}>
+      <Text color="cyan" wrap="truncate-end">
+        {text}
+      </Text>
+    </Box>
+  );
+}
+
 export function ApprovalPrompt({ state }: { state: ApprovalState }) {
   return (
     <Box flexDirection="column" marginTop={1} borderStyle="round" borderColor="yellow" paddingX={1}>
@@ -392,6 +411,8 @@ export function InputBox({
         insertPastedText(step.text);
         return;
       }
+      // SGR 鼠标事件（滚轮/点击）由 App 的滚动处理器消费，不插入输入框
+      if (isSgrMouseInput(input)) return;
 
       const matches = active && !suggestDismissed ? matchSuggestions(displayText, commands) : [];
       const selectedIdx = matches.length > 0 ? Math.min(suggestIdx, matches.length - 1) : -1;
@@ -506,6 +527,19 @@ export function InputBox({
         return;
       }
       if (key.ctrl || key.meta) return;
+      // 快速输入时“文本 + Enter(\r)”可能合并成一个数据块：插入文本并提交（与逐键输入一致）
+      const typedWithReturn = trailingReturnText(input);
+      if (typedWithReturn !== undefined) {
+        const next = [...atoms.slice(0, cursor), ...charAtoms(typedWithReturn), ...atoms.slice(cursor)];
+        const text = atomsToText(next).trim();
+        if (text) {
+          setHistory((prev) => [...prev, text]);
+          setHistIdx(-1);
+          setBuffer([], 0);
+          onSubmit(text);
+        }
+        return;
+      }
       // 不支持 bracketed paste 的终端：含换行（多行粘贴）或超长的数据块按粘贴处理，不自动提交
       if (/[\r\n]/.test(input) || Array.from(input).length > PASTE_COLLAPSE_CHARS) {
         insertPastedText(input);

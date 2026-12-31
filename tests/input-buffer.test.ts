@@ -12,6 +12,7 @@ import {
   pasteExtraLines,
   shouldCollapsePaste,
   stepPasteStream,
+  trailingReturnText,
 } from '../src/ui/input-buffer.js';
 
 afterEach(() => {
@@ -47,6 +48,16 @@ describe('输入框粘贴与占位符', () => {
 
   it('换行符归一化为 \\n', () => {
     expect(normalizePastedText('a\r\nb\rc')).toBe('a\nb\nc');
+  });
+
+  it('trailingReturnText 区分“文本+回车”与多行粘贴', () => {
+    expect(trailingReturnText('m1\r')).toBe('m1');
+    expect(trailingReturnText('中文\r')).toBe('中文');
+    expect(trailingReturnText('\r')).toBe('');
+    expect(trailingReturnText('m1')).toBeUndefined();
+    expect(trailingReturnText('line1\r\nline2')).toBeUndefined();
+    expect(trailingReturnText('line1\nline2\r')).toBeUndefined();
+    expect(trailingReturnText('a\rb\r')).toBeUndefined();
   });
 
   it('bracketed paste 状态机：开始/分块/结束，以及 Ctrl+C 取消', () => {
