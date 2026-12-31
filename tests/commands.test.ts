@@ -265,12 +265,16 @@ describe('内建命令 handler', () => {
     try {
       const settings: Settings = { providers: { deepseek: { apiKeyEnv: 'DEEPSEEK_API_KEY' } } };
       const runtime = makeRuntime({ settings });
-      const cross = runCommandSync(runtime, '/model deepseek/deepseek-reasoner');
-      expect(cross?.output).toContain('deepseek/deepseek-reasoner');
+      const cross = runCommandSync(runtime, '/model deepseek/deepseek-v4-pro');
+      expect(cross?.output).toContain('deepseek/deepseek-v4-pro');
+      expect(runtime.modelAlias).toBeUndefined();
       const back = runCommandSync(runtime, '/model default');
-      expect(back?.output).toContain('已切换到 deepseek/deepseek-chat');
+      expect(back?.output).toContain('已切换到 deepseek/default (deepseek-flash)');
       expect(runtime.providerName).toBe('deepseek');
-      expect(runtime.model).toBe('deepseek-chat');
+      expect(runtime.model).toBe('deepseek-flash');
+      expect(runtime.modelAlias).toBe('default');
+      const show = runCommandSync(runtime, '/model');
+      expect(show?.output).toContain('当前模型：deepseek/default (deepseek-flash)');
     } finally {
       if (saved === undefined) delete process.env.MOGONG_MODEL;
       else process.env.MOGONG_MODEL = saved;

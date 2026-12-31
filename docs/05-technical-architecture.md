@@ -132,7 +132,7 @@ API key resolution order: `profile.apiKey` → `env[profile.apiKeyEnv]` → `env
 
 | Name | Aliases | Default baseUrl | Key env var | Default model |
 |---|---|---|---|---|
-| `deepseek` | — | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `deepseek` | — | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-flash` |
 | `qwen` | `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | `qwen-plus` |
 | `zhipu` | `glm`, `bigmodel` | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` | `glm-4.6` |
 | `kimi` | `moonshot` | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |
@@ -147,7 +147,7 @@ API key resolution order: `profile.apiKey` → `env[profile.apiKeyEnv]` → `env
 > Presets are just templates: the user's `settings.providers.<name>` is merged field-by-field over the preset (user wins). The `ollama` preset uses the `/v1` compatible endpoint; native adapters are built in: `type: "ollama-native"` (Ollama `/api/chat`, NDJSON) and `type: "gemini"` (Gemini `generateContent`, SSE — the `gemini` preset). Endpoint compatibility and verification notes: [providers.md](providers.md).
 
 **Provider selection order**: `--provider` > `MOGONG_PROVIDER` > `settings.provider` > auto-detect (a configured profile that has a key, or a preset whose key env var exists).  
-**Model selection order**: `--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`. When missing, a `ConfigError` with examples is raised. The literal value `default` is an alias meaning “use the default model” (like Claude Code's `model: "default"`): it is skipped at every level and falls through to the provider's preset default (e.g. `deepseek-chat` for `deepseek`); it is never sent to the endpoint as a model name. `/model default` switches back to the default model at runtime, and the `/model` picker lists a `default (<resolved>)` entry when the provider has a default.
+**Model selection order**: `--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`. When missing, a `ConfigError` with examples is raised. The literal value `default` is an alias meaning “use the default model” (like Claude Code's `model: "default"`): it is skipped at every level and falls through to the provider's preset default (e.g. `deepseek-flash` for `deepseek`); it is never sent to the endpoint as a model name. `/model default` switches back to the default model at runtime, and the `/model` picker lists a `default (<resolved>)` entry when the provider has a default. When the alias is in effect, the TUI banner, status bar and `/model` output show `default (<resolved model>)` (e.g. `deepseek/default (deepseek-flash)`), matching the picker; `mogong config` exposes `resolved.modelAlias`.
 
 ### 5.3.4 OpenAI-Compatible Adapter (`providers/openai.ts` + `providers/sse.ts`)
 
@@ -520,7 +520,7 @@ Compacted history **starts with a user message** (the summary message) to stay p
 | `/help` | List built-in and custom commands |
 | `/clear` | Clear the conversation and start a new session |
 | `/compact [instructions]` | Compact context immediately (optional summary focus) |
-| `/model [provider/model]` | Show or switch models; `/model deepseek/deepseek-reasoner` can cross providers |
+| `/model [provider/model]` | Show or switch models; `/model deepseek/deepseek-v4-pro` can cross providers |
 | `/sessions` | List past sessions of this directory (id, time, first-message preview) |
 | `/resume [id]` | Resume a session (`latest` or an id prefix) and clear the screen |
 | `/permissions` | Show the current mode and effective rules (with sources) |
@@ -705,7 +705,7 @@ Merge rules: scalars are overridden; `providers.<name>` merges field by field (`
 // ~/.mogong/settings.json
 {
   "provider": "deepseek",
-  "model": "deepseek-chat",
+  "model": "deepseek-flash",
   "providers": {
     "deepseek": { "apiKeyEnv": "DEEPSEEK_API_KEY" },
     "kimi":     { "apiKeyEnv": "MOONSHOT_API_KEY" },

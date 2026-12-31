@@ -168,7 +168,7 @@ export function builtinCommands(): SlashCommand[] {
         const arg = ctx.args.trim();
         if (!arg) {
           const lines = [
-            `当前模型：${rt.providerName}/${formatModelLabel(rt.model, rt.contextWindow)}（上下文窗口 ${rt.contextWindow}，maxTokens ${rt.maxTokens}）`,
+            `当前模型：${rt.providerName}/${formatModelLabel(rt.model, rt.contextWindow, rt.modelAlias)}（上下文窗口 ${rt.contextWindow}，maxTokens ${rt.maxTokens}）`,
           ];
           const models = rt.profile.models ?? [];
           if (models.length > 0) lines.push(`该 provider 可选模型：${models.join(', ')}`);
@@ -190,7 +190,7 @@ export function builtinCommands(): SlashCommand[] {
         try {
           const resolved = rt.switchModel(provider, model);
           return {
-            output: `已切换到 ${resolved.providerName}/${formatModelLabel(resolved.model, resolved.contextWindow)}（上下文窗口 ${resolved.contextWindow}，maxTokens ${resolved.maxTokens}）。`,
+            output: `已切换到 ${resolved.providerName}/${formatModelLabel(resolved.model, resolved.contextWindow, resolved.modelAlias)}（上下文窗口 ${resolved.contextWindow}，maxTokens ${resolved.maxTokens}）。`,
           };
         } catch (err) {
           return { output: `切换失败：${err instanceof Error ? err.message : String(err)}` };
