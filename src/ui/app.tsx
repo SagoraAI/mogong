@@ -559,8 +559,19 @@ export interface RunTuiOptions {
 
 /** 启动交互式 TUI，直到用户退出 */
 export async function runTui(opts: RunTuiOptions): Promise<void> {
-  const instance = render(<App runtime={opts.runtime} initialPrompt={opts.initialPrompt} warnings={opts.warnings} />, {
-    exitOnCtrlC: false,
-  });
-  await instance.waitUntilExit();
+  // 开启 bracketed paste（DECSET 2004）：终端会把粘贴内容用 ESC[200~ … ESC[201~ 包裹，
+  // InputBox 借此识别粘贴并折叠为占位符；退出时恢复
+  const enableBracketedPaste = Boolean(process.stdout.isTTY);
+  if (enableBracketedPaste) process.stdout.write('\x1b[?2004h');
+  try {
+    const instance = render(
+      <App runtime={opts.runtime} initialPrompt={opts.initialPrompt} warnings={opts.warnings} />,
+      {
+        exitOnCtrlC: false,
+      },
+    );
+    await instance.waitUntilExit();
+  } finally {
+    if (enableBracketedPaste) process.stdout.write('\x1b[?2004l');
+  }
 }

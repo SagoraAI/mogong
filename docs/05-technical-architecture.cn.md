@@ -642,7 +642,8 @@ type SessionEntry =
 
 - 流式节流：`text_delta` / `thinking_delta` 先累积到缓冲，约 40ms 合并刷新一次（`message` 事件到达时取完整消息并丢弃未刷新缓冲），避免逐 token 重绘
 - 审批：`Approver` 回调通过 React 状态弹出审批框并返回 Promise；审批框激活时主输入框 `isActive: false`
-- 输入：受控缓冲 `{value, cursor}`；方向键、Backspace/Delete、上下历史、Enter 提交、粘贴去换行；`Tab` 补全 slash 命令（唯一匹配补全、多匹配补公共前缀）；行尾 `\` + Enter 换行（多行输入）；运行中 Esc/Ctrl+C 调 `runtime.abort()`
+- 输入：受控 atom 缓冲（`ui/input-buffer.ts`：普通 `char` atom + 折叠粘贴的 `paste` atom）与光标；方向键、Backspace/Delete（粘贴占位符整体删除）、上下历史、Enter 提交并把粘贴占位符展开为完整文本；`Tab` 补全 slash 命令（唯一匹配补全、多匹配补公共前缀）；行尾 `\` + Enter 换行（多行输入）；运行中 Esc/Ctrl+C 调 `runtime.abort()`
+- 粘贴：`runTui` 开启 bracketed paste（DECSET 2004，退出时恢复），终端会把粘贴内容用 `ESC[200~ … ESC[201~` 包裹；多行或超过 1000 字符的粘贴折叠为单个占位符 atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]`（末尾换行不计入行数），不再自动提交；短单行粘贴直接内联插入；不支持 bracketed paste 的终端回退为“含换行的数据块按多行粘贴处理”（不自动提交）；粘贴过程中按 Ctrl+C 取消本次粘贴
 
 ### 5.10.2 Headless 模式（`ui/print.ts`）
 
@@ -787,6 +788,7 @@ mogong/
 │   ├── ui/
 │   │   ├── app.tsx                Ink TUI 主应用
 │   │   ├── components.tsx         渲染组件 / 输入框 / 审批框 / 状态栏
+│   │   ├── input-buffer.ts        输入 atom：字符与折叠的粘贴占位符
 │   │   └── print.ts                headless 运行器
 │   └── utils/ diff.ts frontmatter.ts  行级 diff；frontmatter 解析
 ├── scripts/ provider-smoke.ts demo-cast.ts  真实端点冒烟；生成 asciinema .cast 演示

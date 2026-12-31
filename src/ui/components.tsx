@@ -1,9 +1,22 @@
 import { Box, Text, useInput } from 'ink';
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import stringWidth from 'string-width';
 import wrapAnsi from 'wrap-ansi';
 import { t } from '../i18n.js';
 import type { TodoItem } from '../tools/types.js';
+import {
+  atomsToDisplay,
+  atomsToText,
+  charAtom,
+  charAtoms,
+  createPasteAtom,
+  type InputAtom,
+  normalizePastedText,
+  PASTE_COLLAPSE_CHARS,
+  type PasteStreamState,
+  shouldCollapsePaste,
+  stepPasteStream,
+} from './input-buffer.js';
 
 export const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
@@ -323,38 +336,64 @@ export function InputBox({
   onRowsChange,
   commands,
 }: InputBoxProps) {
-  const [value, setValue] = useState('');
+  const [atoms, setAtoms] = useState<InputAtom[]>([]);
   const [cursor, setCursor] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
   const [suggestIdx, setSuggestIdx] = useState(0);
   const [suggestDismissed, setSuggestDismissed] = useState(false);
-  const chars = Array.from(value);
+  const pasteStateRef = useRef<PasteStreamState>({ active: false, buffer: '' });
+  const pasteIdRef = useRef(0);
+  const displayText = atomsToDisplay(atoms);
 
-  const suggestions = active && !suggestDismissed ? matchSuggestions(chars.join(''), commands) : [];
+  const suggestions = active && !suggestDismissed ? matchSuggestions(displayText, commands) : [];
   const activeIdx = suggestions.length > 0 ? Math.min(suggestIdx, suggestions.length - 1) : -1;
-  const display = chars.length > 0 ? chars.join('') : (placeholder ?? '');
+  const display = atoms.length > 0 ? displayText : (placeholder ?? '');
   // 输入框上下两条横线（边框）占 2 行
   const rows = inputRows(display, columns) + suggestionRows(suggestions) + 2;
   useLayoutEffect(() => {
     onRowsChange?.(rows);
   }, [rows, onRowsChange]);
 
-  const setBuffer = (next: string[], nextCursor: number): void => {
-    const nextText = next.join('');
+  const setBuffer = (next: InputAtom[], nextCursor: number): void => {
+    const nextText = atomsToDisplay(next);
     const nextDisplay = nextText.length > 0 ? nextText : (placeholder ?? '');
     const nextSuggestions = active ? matchSuggestions(nextText, commands) : [];
     // 同步通知父组件输入框高度（含命令提示与边框），让 spacer 在同一帧更新，避免终端滚屏
     onRowsChange?.(inputRows(nextDisplay, columns) + suggestionRows(nextSuggestions) + 2);
-    setValue(nextText);
+    setAtoms(next);
     setCursor(Math.max(0, Math.min(nextCursor, next.length)));
     setSuggestIdx(0);
     setSuggestDismissed(false);
   };
 
+  // 插入一段粘贴文本：多行或超长折叠成占位符（提交时展开），短单行直接按字符插入
+  const insertPastedText = (rawText: string): void => {
+    const text = normalizePastedText(rawText);
+    if (!text) return;
+    let inserted: InputAtom[];
+    if (shouldCollapsePaste(text)) {
+      pasteIdRef.current += 1;
+      inserted = [createPasteAtom(pasteIdRef.current, text)];
+    } else {
+      inserted = charAtoms(text);
+    }
+    const next = [...atoms.slice(0, cursor), ...inserted, ...atoms.slice(cursor)];
+    setBuffer(next, cursor + inserted.length);
+  };
+
   useInput(
     (input, key) => {
-      const matches = active && !suggestDismissed ? matchSuggestions(chars.join(''), commands) : [];
+      // bracketed paste：启用 2004 模式后，粘贴内容被 ESC[200~ … ESC[201~ 包裹，
+      // 期间到达的数据全部并入粘贴缓冲，结束后整体插入（多行/超长折叠为占位符）
+      const step = stepPasteStream(pasteStateRef.current, input, key.ctrl);
+      if (step.kind === 'start' || step.kind === 'chunk') return;
+      if (step.kind === 'end') {
+        insertPastedText(step.text);
+        return;
+      }
+
+      const matches = active && !suggestDismissed ? matchSuggestions(displayText, commands) : [];
       const selectedIdx = matches.length > 0 ? Math.min(suggestIdx, matches.length - 1) : -1;
 
       if (key.ctrl && input === 'c') {
@@ -362,7 +401,7 @@ export function InputBox({
           onAbort();
           return;
         }
-        if (chars.length > 0) {
+        if (atoms.length > 0) {
           setBuffer([], 0);
           setHistIdx(-1);
           return;
@@ -371,7 +410,7 @@ export function InputBox({
         return;
       }
       if (key.ctrl && input === 'd') {
-        if (chars.length === 0) onExit();
+        if (atoms.length === 0) onExit();
         return;
       }
       if (key.escape) {
@@ -385,15 +424,14 @@ export function InputBox({
       if (key.tab) {
         if (matches.length > 0) {
           const cmd = matches[selectedIdx]!;
-          const completed = `/${cmd.name} `;
-          const next = Array.from(completed);
+          const next = charAtoms(`/${cmd.name} `);
           setBuffer(next, next.length);
           setHistIdx(-1);
           return;
         }
-        const completed = complete?.(chars.join(''));
-        if (completed !== undefined && completed !== chars.join('')) {
-          const next = Array.from(completed);
+        const completed = complete?.(displayText);
+        if (completed !== undefined && completed !== displayText) {
+          const next = charAtoms(completed);
           setBuffer(next, next.length);
           setHistIdx(-1);
         }
@@ -401,8 +439,9 @@ export function InputBox({
       }
       if (key.return) {
         // 行尾反斜杠 + Enter：插入换行而不提交（多行输入）
-        if (chars.length > 0 && chars[chars.length - 1] === '\\') {
-          const next = [...chars.slice(0, chars.length - 1), '\n'];
+        const last = atoms[atoms.length - 1];
+        if (last && last.kind === 'char' && last.ch === '\\') {
+          const next = [...atoms.slice(0, atoms.length - 1), charAtom('\n')];
           setBuffer(next, next.length);
           return;
         }
@@ -414,7 +453,7 @@ export function InputBox({
           onSubmit(text);
           return;
         }
-        const text = chars.join('').trim();
+        const text = atomsToText(atoms).trim();
         if (!text) return;
         setHistory((prev) => [...prev, text]);
         setHistIdx(-1);
@@ -430,7 +469,7 @@ export function InputBox({
         if (history.length === 0) return;
         const nextIdx = histIdx === -1 ? history.length - 1 : Math.max(0, histIdx - 1);
         setHistIdx(nextIdx);
-        const entry = Array.from(history[nextIdx] ?? '');
+        const entry = charAtoms(history[nextIdx] ?? '');
         setBuffer(entry, entry.length);
         return;
       }
@@ -447,7 +486,7 @@ export function InputBox({
           return;
         }
         setHistIdx(nextIdx);
-        const entry = Array.from(history[nextIdx] ?? '');
+        const entry = charAtoms(history[nextIdx] ?? '');
         setBuffer(entry, entry.length);
         return;
       }
@@ -456,33 +495,25 @@ export function InputBox({
         return;
       }
       if (key.rightArrow) {
-        setCursor((c) => Math.min(chars.length, c + 1));
+        setCursor((c) => Math.min(atoms.length, c + 1));
         return;
       }
       if (key.backspace || key.delete) {
         if (cursor === 0) return;
-        const next = [...chars.slice(0, cursor - 1), ...chars.slice(cursor)];
+        // 粘贴占位符作为一个整体删除
+        const next = [...atoms.slice(0, cursor - 1), ...atoms.slice(cursor)];
         setBuffer(next, cursor - 1);
         return;
       }
       if (key.ctrl || key.meta) return;
-      // 终端可能把“粘贴文本 + 回车”合并成一个数据块发来：内嵌 \r / \n 时按提交处理
-      const newlineIdx = input.search(/[\r\n]/);
-      if (newlineIdx !== -1) {
-        const beforeInsert = Array.from(input.slice(0, newlineIdx).replace(/[\r\n]+/g, ' '));
-        const merged = [...chars.slice(0, cursor), ...beforeInsert, ...chars.slice(cursor)];
-        const text = merged.join('').trim();
-        if (text) {
-          setHistory((prev) => [...prev, text]);
-          setHistIdx(-1);
-          setBuffer([], 0);
-          onSubmit(text);
-        }
+      // 不支持 bracketed paste 的终端：含换行（多行粘贴）或超长的数据块按粘贴处理，不自动提交
+      if (/[\r\n]/.test(input) || Array.from(input).length > PASTE_COLLAPSE_CHARS) {
+        insertPastedText(input);
         return;
       }
-      const inserted = Array.from(input);
+      const inserted = charAtoms(input);
       if (inserted.length === 0) return;
-      const next = [...chars.slice(0, cursor), ...inserted, ...chars.slice(cursor)];
+      const next = [...atoms.slice(0, cursor), ...inserted, ...atoms.slice(cursor)];
       setBuffer(next, cursor + inserted.length);
     },
     { isActive: active },
@@ -498,16 +529,17 @@ export function InputBox({
           <Text color="cyan" bold>
             ❯{' '}
           </Text>
-          <Text dimColor>{chars.length > 0 ? chars.join('') : (placeholder ?? '')}</Text>
+          <Text dimColor>{atoms.length > 0 ? atomsToDisplay(atoms) : (placeholder ?? '')}</Text>
         </Box>
         <Text dimColor>{border}</Text>
       </Box>
     );
   }
 
-  const before = chars.slice(0, cursor).join('');
-  const atCursor = chars[cursor] ?? ' ';
-  const after = chars.slice(cursor + 1).join('');
+  const before = atomsToDisplay(atoms.slice(0, cursor));
+  const cursorAtom = atoms[cursor];
+  const atCursor = cursorAtom ? (cursorAtom.kind === 'char' ? cursorAtom.ch : cursorAtom.label) : ' ';
+  const after = atomsToDisplay(atoms.slice(cursor + 1));
   const totalSuggestions = suggestions.length;
   const windowSize = Math.min(totalSuggestions, SUGGESTION_MAX);
   const windowStart =
