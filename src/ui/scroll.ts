@@ -1,4 +1,4 @@
-/** SGR 鼠标事件（DECSET 1000 + 1006）解析结果 */
+/** SGR 鼠标事件（DECSET 1002 + 1006）解析结果 */
 export interface SgrMouseEvent {
   /** 原始 button 编码（含修饰键位） */
   button: number;
@@ -9,6 +9,10 @@ export interface SgrMouseEvent {
   action: 'press' | 'release';
   wheel: 'up' | 'down' | null;
   leftPress: boolean;
+  /** 按住左键拖动（motion 事件） */
+  leftDrag: boolean;
+  /** 左键释放 */
+  leftRelease: boolean;
 }
 
 /**
@@ -22,9 +26,12 @@ export function parseSgrMouse(input: string): SgrMouseEvent | undefined {
   const action = m[4] === 'M' ? 'press' : 'release';
   const buttonBits = raw & 3;
   const isWheel = (raw & 64) !== 0;
+  const motion = (raw & 32) !== 0;
   const wheel = isWheel && action === 'press' ? (buttonBits === 0 ? 'up' : buttonBits === 1 ? 'down' : null) : null;
-  const leftPress = action === 'press' && !isWheel && buttonBits === 0;
-  return { button: raw, x: Number(m[2]), y: Number(m[3]), action, wheel, leftPress };
+  const leftPress = action === 'press' && !isWheel && !motion && buttonBits === 0;
+  const leftDrag = action === 'press' && !isWheel && motion && buttonBits === 0;
+  const leftRelease = action === 'release' && !isWheel && buttonBits === 0;
+  return { button: raw, x: Number(m[2]), y: Number(m[3]), action, wheel, leftPress, leftDrag, leftRelease };
 }
 
 export function isSgrMouseInput(input: string): boolean {

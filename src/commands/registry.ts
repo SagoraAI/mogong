@@ -5,9 +5,11 @@ import { appendProjectMemory } from '../agent/memory.js';
 import type { AgentRuntime, CompactionReport } from '../agent/runtime.js';
 import { canonicalProviderName, PROVIDER_PRESETS } from '../config/presets.js';
 import { mogongHome, type Settings } from '../config/settings.js';
+import { textOf } from '../core/messages.js';
 import { formatModelLabel } from '../core/model-label.js';
 import { t } from '../i18n.js';
 import { pluginContributionDirs } from '../plugins/registry.js';
+import { copyToClipboard } from '../utils/clipboard.js';
 import { parseFrontmatter } from '../utils/frontmatter.js';
 
 export interface SlashCommandContext {
@@ -268,6 +270,35 @@ export function builtinCommands(): SlashCommand[] {
           `上下文占用：约 ${est.tokens} / ${est.window} tokens（${(est.ratio * 100).toFixed(1)}%）`,
         ];
         return { output: lines.join('\n') };
+      },
+    },
+    {
+      name: 'copy',
+      description: '复制最后一条助手回复到剪贴板（可选 n 指定倒数第 n 条）',
+      usage: '[n]',
+      source: 'builtin',
+      handler(ctx) {
+        const raw = ctx.args.trim();
+        const n = raw === '' ? 1 : Number(raw);
+        if (!Number.isInteger(n) || n < 1) return { output: '用法：/copy [n]（n 为倒数第 n 条助手回复，默认 1）' };
+        const replies = ctx.runtime.history.filter((m) => m.role === 'assistant' && textOf(m).trim().length > 0);
+        const target = replies[replies.length - n];
+        if (!target) {
+          return {
+            output: n === 1 ? '没有可复制的助手回复。' : `没有倒数第 ${n} 条助手回复（共 ${replies.length} 条）。`,
+          };
+        }
+        const text = textOf(target).trim();
+        const chars = Array.from(text).length;
+        try {
+          const res = copyToClipboard(text);
+          if (res.method === 'tmux-buffer') {
+            return { output: `已复制 ${chars} 字符到 tmux 缓冲区（前缀 + ] 粘贴）。` };
+          }
+          return { output: `已复制 ${chars} 字符到剪贴板。` };
+        } catch (err) {
+          return { output: `复制失败：${err instanceof Error ? err.message : String(err)}` };
+        }
       },
     },
     {

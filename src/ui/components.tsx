@@ -288,6 +288,8 @@ export interface StatusBarProps {
   sessionId: string;
   busy: boolean;
   spinnerFrame: number;
+  /** 临时提示（如“已复制 N 字符”），显示时替换 mode 位置 */
+  notice?: string | null;
 }
 
 export function StatusBar(props: StatusBarProps) {
@@ -295,7 +297,7 @@ export function StatusBar(props: StatusBarProps) {
   return (
     <Box justifyContent="space-between" width="100%" marginTop={1}>
       <Text dimColor wrap="truncate-end">
-        ✻ mogong v{props.version} · {props.provider}/{props.model} · {props.mode}
+        ✻ mogong v{props.version} · {props.provider}/{props.model} · {props.notice ?? props.mode}
       </Text>
       <Text dimColor wrap="truncate-end">
         {props.busy ? `${SPINNER[props.spinnerFrame % SPINNER.length]} ${t('tui.runningStatus')} · ` : ''}↑
@@ -635,50 +637,73 @@ export function inputRows(display: string, columns: number): number {
   return wrapLines(display, columns - PROMPT_WIDTH);
 }
 
-export function itemRows(item: TranscriptItem, columns: number): number {
+function wrapToLines(text: string, width: number): string[] {
+  return wrapAnsi(text, Math.max(1, width), { trim: false, hard: true }).split('\n');
+}
+
+/**
+ * 与 ItemView 渲染结果逐行对应的纯文本（用于文本选区高亮/复制）。
+ * 行数与换行规则必须与 ItemView / itemRows 保持一致。
+ */
+export function itemPlainLines(item: TranscriptItem, columns: number): string[] {
   switch (item.kind) {
     case 'banner': {
       const rightWidth = Math.max(1, columns - LOGO_WIDTH - 2);
-      const rightLines =
-        wrapLines(`墨工 Mogong v${item.version}`, rightWidth) +
-        wrapLines(`${item.provider}/${item.model} · ${item.billing}`, rightWidth) +
-        wrapLines(item.cwd, rightWidth);
-      return 1 + Math.max(LOGO_LINES.length, rightLines);
+      const rightLines = [
+        ...wrapToLines(`墨工 Mogong v${item.version}`, rightWidth),
+        ...wrapToLines(`${item.provider}/${item.model} · ${item.billing}`, rightWidth),
+        ...wrapToLines(item.cwd, rightWidth),
+      ];
+      const lines = [''];
+      const total = Math.max(LOGO_LINES.length, rightLines.length);
+      // ItemView 的 flex 行使用 alignItems="center"：右侧文字高于 3 行时 logo 垂直居中（Yoga 半行向上取整）
+      const logoOffset = Math.ceil((rightLines.length - LOGO_LINES.length) / 2);
+      for (let i = 0; i < total; i++) {
+        const logoIdx = i - logoOffset;
+        const logoLine = logoIdx >= 0 && logoIdx < LOGO_LINES.length ? LOGO_LINES[logoIdx]! : '';
+        const left = `${logoLine.padEnd(LOGO_WIDTH)}  `;
+        lines.push(`${left}${rightLines[i] ?? ''}`.trimEnd());
+      }
+      return lines;
     }
     case 'user':
-      return 1 + wrapLines(`❯ ${item.text}`, columns);
+      return ['', ...wrapToLines(`❯ ${item.text}`, columns)];
     case 'assistant': {
-      let rows = 1;
+      const lines = [''];
       if (item.thinking) {
-        rows += wrapLines(`✻ ${t('tui.thinking')}${truncate(oneLine(item.thinking), 160)}`, columns);
+        lines.push(...wrapToLines(`✻ ${t('tui.thinking')}${truncate(oneLine(item.thinking), 160)}`, columns));
       }
-      if (item.text) rows += wrapLines(item.text, columns);
-      return rows;
+      if (item.text) lines.push(...wrapToLines(item.text, columns));
+      return lines;
     }
     case 'tool': {
       let title = `● ${item.name}(${item.summary})`;
       if (item.durationMs > 0) title += ` · ${formatDuration(item.durationMs)}`;
       if (item.status === 'denied') title += ` · ${t('tui.denied')}`;
-      let rows = 1 + wrapLines(title, columns);
+      const lines = ['', ...wrapToLines(title, columns)];
       for (const [i, line] of item.preview.entries()) {
-        rows += wrapLines(`${i === 0 ? '  ⎿ ' : '    '}${line}`, columns);
+        lines.push(...wrapToLines(`${i === 0 ? '  ⎿ ' : '    '}${line}`, columns));
       }
-      return rows;
+      return lines;
     }
     case 'todos': {
-      let rows = 1;
+      const lines = [''];
       for (const todo of item.todos) {
         const icon = todo.status === 'completed' ? '☑' : todo.status === 'in_progress' ? '◐' : '☐';
         const active = todo.status === 'in_progress' && todo.activeForm ? `（${todo.activeForm}）` : '';
-        rows += wrapLines(`${icon} ${todo.content}${active}`, columns);
+        lines.push(...wrapToLines(`${icon} ${todo.content}${active}`, columns));
       }
-      return rows;
+      return lines;
     }
     case 'system': {
       const prefix = item.level === 'error' ? '✖' : item.level === 'warn' ? '⚠' : 'ℹ';
-      return 1 + wrapLines(`${prefix} ${item.text}`, columns);
+      return ['', ...wrapToLines(`${prefix} ${item.text}`, columns)];
     }
   }
+}
+
+export function itemRows(item: TranscriptItem, columns: number): number {
+  return itemPlainLines(item, columns).length;
 }
 
 export function liveRows(live: LiveState, spinnerFrame: number, columns: number): number {

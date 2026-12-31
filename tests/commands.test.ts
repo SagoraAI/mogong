@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentRuntime } from '../src/agent/runtime.js';
 import {
   type CommandResult,
@@ -14,6 +14,9 @@ import type { MockTurnConfig, ResolvedModelConfig, Settings } from '../src/confi
 import { textOf, userMessage } from '../src/core/messages.js';
 import { MockProvider } from '../src/providers/mock.js';
 import { readSessionFile, SessionStore } from '../src/session/store.js';
+
+const clipboardMock = vi.hoisted(() => vi.fn((_text: string) => ({ method: 'osc52' as const })));
+vi.mock('../src/utils/clipboard.js', () => ({ copyToClipboard: clipboardMock }));
 
 let root: string;
 let cwd: string;
@@ -79,7 +82,7 @@ describe('slash 输入解析与命令列表', () => {
     expect(parseSlashInput(' /review   a b ')).toEqual({ name: 'review', args: 'a b' });
   });
 
-  it('内建 10 个命令齐备；未注册的 / 路径按普通提示处理', () => {
+  it('内建 11 个命令齐备；未注册的 / 路径按普通提示处理', () => {
     const names = listCommands(cwd).map((c) => c.name);
     expect(names).toEqual([
       'help',
@@ -90,6 +93,7 @@ describe('slash 输入解析与命令列表', () => {
       'resume',
       'permissions',
       'cost',
+      'copy',
       'remember',
       'rewind',
       'init',
@@ -279,6 +283,27 @@ describe('内建命令 handler', () => {
       if (saved === undefined) delete process.env.MOGONG_MODEL;
       else process.env.MOGONG_MODEL = saved;
     }
+  });
+
+  it('/copy 复制最后一条助手回复（可指定倒数第 n 条）', async () => {
+    clipboardMock.mockClear();
+    const runtime = makeRuntime({ turns: [{ text: 'first reply' }, { text: 'second reply' }] });
+    const empty = runCommandSync(runtime, '/copy');
+    expect(empty?.output).toContain('没有可复制的助手回复');
+    expect(clipboardMock).not.toHaveBeenCalled();
+
+    await drain(runtime, 'q1');
+    await drain(runtime, 'q2');
+    const one = runCommandSync(runtime, '/copy');
+    expect(one?.output).toContain('已复制');
+    expect(clipboardMock).toHaveBeenLastCalledWith('second reply');
+    const two = runCommandSync(runtime, '/copy 2');
+    expect(two?.output).toContain('已复制');
+    expect(clipboardMock).toHaveBeenLastCalledWith('first reply');
+    const bad = runCommandSync(runtime, '/copy 9');
+    expect(bad?.output).toContain('没有倒数第 9 条');
+    const usage = runCommandSync(runtime, '/copy x');
+    expect(usage?.output).toContain('用法');
   });
 
   it('/compact：太短时提示；有历史时压缩并落盘 compact 条目', async () => {

@@ -521,6 +521,7 @@ provider 回报的 usage 优先；估算只用于压缩判定与缺失兜底。�
 | `/resume [id]` | 恢复指定会话（`latest` 或 id 前缀）并清屏 |
 | `/permissions` | 显示当前模式与生效规则（含来源） |
 | `/cost` | 累计 token 用量与估算费用、上下文占用 |
+| `/copy [n]` | 复制倒数第 n 条助手回复（默认 1）到剪贴板 |
 | `/remember <内容>` | 把一条信息写入当前项目的跨会话记忆（`MEMORY.md`） |
 | `/rewind [n]` | 回退会话到之前第 n 条用户消息之前（默认 1），并落盘 `rewind` 条目 |
 | `/init` | 以预设提示让 agent 分析仓库并生成 `MOGONG.md` |
@@ -627,7 +628,8 @@ type SessionEntry =
 布局与展示规范见 3.3。实现要点：
 
 - 转录视口：已完成条目渲染在应用内可滚动视口中（固定高度 + `overflow="hidden"`，内层用负 `marginTop` 表示滚动偏移），只渲染与可见行区间相交的条目，不再使用 Ink `<Static>` 写入终端滚动历史；其下方动态区保留“流式中的助手消息 / 运行中工具 / spinner”、输入区与状态栏（行数计算与视口共用 `itemRows` / `liveRows` / `statusRows`）
-- 滚动（`ui/scroll.ts`）：贴底时自动跟随（sticky）；`PageUp`/`PageDown`（翻一页少一行）、鼠标滚轮（SGR 上报 DECSET 1000 + 1006，每格 3 行；原生文本选择需按 Shift）、`Ctrl+Home` 到顶部、`Ctrl+End` 回到底部；上滚时在视口正下方显示提示行 `回到底部 · Ctrl+End` / `Jump to bottom · Ctrl+End`，期间有新的用户/助手消息到达则显示 `N 条新消息 · …`（在 `pushItem` 计数），左键点击该行同样回到底部；发送消息会回到最新输出并恢复跟随；`/clear` 重置滚动状态
+- 滚动（`ui/scroll.ts`）：贴底时自动跟随（sticky）；`PageUp`/`PageDown`（翻一页少一行）、鼠标滚轮（SGR 上报 DECSET 1002 + 1006，每格 3 行）、`Ctrl+Home` 到顶部、`Ctrl+End` 回到底部；上滚时在视口正下方显示提示行 `回到底部 · Ctrl+End` / `Jump to bottom · Ctrl+End`，期间有新的用户/助手消息到达则显示 `N 条新消息 · …`（在 `pushItem` 计数），左键点击该行同样回到底部；发送消息会回到最新输出并恢复跟随；`/clear` 重置滚动状态
+- 文本选择与复制（`ui/selection.ts` + `utils/clipboard.ts`）：在转录区按住左键拖动即创建选区（按显示列计算，兼容 CJK 宽字符），通过视口内绝对定位（`marginTop`/`marginLeft`）的反显覆盖层高亮；松开鼠标即复制选中文本，并在状态栏闪现 2 秒 `已复制 N 字符` / `Copied N chars`；单击或 `Esc` 清除选区（单击不会复制）；纯文本行由与 `ItemView` 逐行一致的 `itemPlainLines()` 提供（`itemRows` 也由它派生）。剪贴板策略：本机优先原生工具（macOS `pbcopy`、Windows `clip`、Linux `wl-copy` / `xclip` / `xsel`），tmux 内用 `tmux load-buffer -w -`（失败回退 `load-buffer`），否则 OSC 52（`ESC]52;c;<base64>ST`，tmux 内用 DCS passthrough 包裹）；SSH 会话跳过本机工具。`/copy [n]` 从运行时历史复制倒数第 n 条助手回复
 - 事件 → 界面映射：
 
 | AgentEvent | UI 行为 |
@@ -791,8 +793,9 @@ mogong/
 │   │   ├── components.tsx         渲染组件 / 输入框 / 审批框 / 状态栏
 │   │   ├── input-buffer.ts        输入 atom：字符与折叠的粘贴占位符
 │   │   ├── scroll.ts              转录滚动布局 + SGR 鼠标解析
+│   │   ├── selection.ts           文本选区单元格 / 区间 / 高亮片段
 │   │   └── print.ts                headless 运行器
-│   └── utils/ diff.ts frontmatter.ts  行级 diff；frontmatter 解析
+│   └── utils/ diff.ts frontmatter.ts clipboard.ts  行级 diff；frontmatter 解析；剪贴板（原生 / tmux / OSC 52）
 ├── scripts/ provider-smoke.ts demo-cast.ts  真实端点冒烟；生成 asciinema .cast 演示
 └── tests/                         vitest 用例（unit + MockProvider 集成 + MCP / SSE / OAuth fixture + CLI 冒烟）
 ```
