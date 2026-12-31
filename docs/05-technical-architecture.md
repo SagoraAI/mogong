@@ -646,7 +646,8 @@ Layout and display conventions are in §3.3. Implementation notes:
 
 - Streaming throttle: `text_delta` / `thinking_delta` accumulate in a buffer and flush together about every 40ms (the `message` event carries the complete message and discards the pending buffer), avoiding a re-render per token
 - Approval: the `Approver` callback pops the approval box through React state and returns a Promise; while the approval box is active the main input box has `isActive: false`
-- Input: controlled buffer `{value, cursor}`; arrow keys, Backspace/Delete, up/down history, Enter submits, pasted newlines converted; `Tab` completes slash commands (single match completes, multiple matches complete the common prefix); a trailing `\` + Enter inserts a newline (multiline input); while running Esc/Ctrl+C call `runtime.abort()`
+- Input: controlled atom buffer (`ui/input-buffer.ts`: `char` atoms plus `paste` atoms for collapsed pastes) with cursor; arrow keys, Backspace/Delete (deletes a whole paste placeholder at once), up/down history, Enter submits and expands paste placeholders back to their full text; `Tab` completes slash commands (single match completes, multiple matches complete the common prefix); a trailing `\` + Enter inserts a newline (multiline input); while running Esc/Ctrl+C call `runtime.abort()`
+- Paste: `runTui` enables bracketed paste (DECSET 2004, restored on exit), so the terminal wraps pasted text in `ESC[200~ … ESC[201~`; multi-line or >1000-char pastes collapse to a single placeholder atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]` (trailing newlines not counted) instead of auto-submitting; short single-line pastes insert inline; terminals without bracketed paste fall back to treating any data block containing a newline as a multi-line paste (no auto-submit); Ctrl+C during a paste cancels it
 
 ### 5.10.2 Headless Mode (`ui/print.ts`)
 
@@ -791,6 +792,7 @@ mogong/
 │   ├── ui/
 │   │   ├── app.tsx                Ink TUI main app
 │   │   ├── components.tsx         render components / input box / approval box / status bar
+│   │   ├── input-buffer.ts        input atoms: chars and collapsed paste placeholders
 │   │   └── print.ts               headless runner
 │   └── utils/ diff.ts frontmatter.ts  line-level diff; frontmatter parsing
 ├── scripts/ provider-smoke.ts demo-cast.ts  real-endpoint smoke; generate an asciinema .cast demo
