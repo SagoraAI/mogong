@@ -2,7 +2,7 @@ import { Box, Text, useInput } from 'ink';
 import { useLayoutEffect, useRef, useState } from 'react';
 import stringWidth from 'string-width';
 import wrapAnsi from 'wrap-ansi';
-import { t } from '../i18n.js';
+import { getLocale, t } from '../i18n.js';
 import type { TodoItem } from '../tools/types.js';
 import {
   atomsToDisplay,
@@ -62,6 +62,10 @@ export type TranscriptItem =
       kind: 'tool';
       name: string;
       summary: string;
+      /** Bash 等工具的简短描述：有值时标题直接显示描述（不再显示 name(summary)） */
+      description?: string;
+      /** Bash 命令原文（运行中显示 `$ command` 预览） */
+      command?: string;
       status: 'done' | 'error' | 'denied';
       preview: string[];
       durationMs: number;
@@ -81,7 +85,7 @@ export type TranscriptItem =
 export interface LiveState {
   assistantText: string;
   thinking: string;
-  tool: { name: string; summary: string } | null;
+  tool: { name: string; summary: string; description?: string; command?: string } | null;
 }
 
 export const EMPTY_LIVE: LiveState = { assistantText: '', thinking: '', tool: null };
@@ -147,10 +151,16 @@ export function ItemView({ item }: { item: TranscriptItem }) {
         <Box marginTop={1} flexDirection="column">
           <Text>
             <Text color={color}>● </Text>
-            <Text bold>{item.name}</Text>
-            <Text>
-              (<Text dimColor>{item.summary}</Text>)
-            </Text>
+            {item.description ? (
+              <Text bold>{item.description}</Text>
+            ) : (
+              <>
+                <Text bold>{item.name}</Text>
+                <Text>
+                  (<Text dimColor>{item.summary}</Text>)
+                </Text>
+              </>
+            )}
             {item.durationMs > 0 ? <Text dimColor> · {formatDuration(item.durationMs)}</Text> : null}
             {item.status === 'denied' ? <Text color="gray"> · {t('tui.denied')}</Text> : null}
           </Text>
@@ -194,18 +204,74 @@ export function ItemView({ item }: { item: TranscriptItem }) {
   }
 }
 
-export function LiveView({ live, spinnerFrame }: { live: LiveState; spinnerFrame: number }) {
+export function LiveView({ live }: { live: LiveState }) {
   if (!live.tool && !live.thinking && !live.assistantText) return null;
   return (
     <Box flexDirection="column" marginTop={1}>
       {live.tool ? (
-        <Text>
-          <Text color="yellow">{SPINNER[spinnerFrame % SPINNER.length]}</Text> <Text bold>{live.tool.name}</Text>(
-          <Text dimColor>{live.tool.summary}</Text>)
-        </Text>
+        <>
+          <Text>
+            <Text color="yellow">● </Text>
+            {live.tool.description ? (
+              <Text bold>{live.tool.description}</Text>
+            ) : (
+              <>
+                <Text bold>{live.tool.name}</Text>
+                <Text>
+                  (<Text dimColor>{live.tool.summary}</Text>)
+                </Text>
+              </>
+            )}
+          </Text>
+          {live.tool.name === 'Bash' && live.tool.description && live.tool.command ? (
+            <Text dimColor>{`  ⎿ $ ${live.tool.command}`}</Text>
+          ) : null}
+        </>
       ) : null}
       {live.thinking ? <Text dimColor>✻ {truncate(oneLine(live.thinking), 240)}</Text> : null}
       {live.assistantText ? <Text>{live.assistantText}</Text> : null}
+    </Box>
+  );
+}
+
+const RUNNING_VERBS: Record<'zh' | 'en', string[]> = {
+  zh: ['思考中', '酝酿中', '推演中', '梳理中', '琢磨中', '构思中'],
+  en: ['Thinking', 'Pondering', 'Metamorphosing', 'Synthesizing', 'Weaving', 'Brewing'],
+};
+
+export function formatElapsedSeconds(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  if (total < 60) return `${total}s`;
+  return `${Math.floor(total / 60)}m${total % 60}s`;
+}
+
+export interface RunningStatusProps {
+  columns: number;
+  spinnerFrame: number;
+  elapsedMs: number;
+  outputTokens: number;
+  /** 思考阶段耗时（思考结束后传入），未结束/未思考为 null */
+  thoughtMs: number | null;
+}
+
+/** 运行中实时状态行占用的行数（marginTop + 单行） */
+export const RUNNING_STATUS_ROWS = 2;
+
+/** 运行中的实时状态行：旋转动词 + (已用时 · 已生成 tokens · 思考用时) */
+export function RunningStatus({ columns, spinnerFrame, elapsedMs, outputTokens, thoughtMs }: RunningStatusProps) {
+  const verbs = RUNNING_VERBS[getLocale()];
+  const verb = verbs[Math.floor(elapsedMs / 3000) % verbs.length]!;
+  const parts = [formatElapsedSeconds(elapsedMs), t('tui.runningTokens', { n: outputTokens })];
+  if (thoughtMs !== null) {
+    const secs = Math.round(thoughtMs / 1000);
+    if (secs >= 1) parts.push(t('tui.runningThought', { n: secs }));
+  }
+  return (
+    <Box width={columns} flexShrink={0} marginTop={1}>
+      <Text wrap="truncate-end">
+        <Text color="cyan">{SPINNER[spinnerFrame % SPINNER.length]}</Text> <Text>{verb}…</Text>{' '}
+        <Text dimColor>({parts.join(' · ')})</Text>
+      </Text>
     </Box>
   );
 }
@@ -300,8 +366,8 @@ export function StatusBar(props: StatusBarProps) {
         ✻ mogong v{props.version} · {props.provider}/{props.model} · {props.notice ?? props.mode}
       </Text>
       <Text dimColor wrap="truncate-end">
-        {props.busy ? `${SPINNER[props.spinnerFrame % SPINNER.length]} ${t('tui.runningStatus')} · ` : ''}↑
-        {formatTokens(props.inputTokens)} ↓{formatTokens(props.outputTokens)} · ctx {pct}% · {props.sessionId}
+        {props.busy ? `${t('tui.runningEsc')} · ` : ''}↑{formatTokens(props.inputTokens)} ↓
+        {formatTokens(props.outputTokens)} · ctx {pct}% · {props.sessionId}
       </Text>
     </Box>
   );
@@ -677,7 +743,7 @@ export function itemPlainLines(item: TranscriptItem, columns: number): string[] 
       return lines;
     }
     case 'tool': {
-      let title = `● ${item.name}(${item.summary})`;
+      let title = item.description ? `● ${item.description}` : `● ${item.name}(${item.summary})`;
       if (item.durationMs > 0) title += ` · ${formatDuration(item.durationMs)}`;
       if (item.status === 'denied') title += ` · ${t('tui.denied')}`;
       const lines = ['', ...wrapToLines(title, columns)];
@@ -706,11 +772,15 @@ export function itemRows(item: TranscriptItem, columns: number): number {
   return itemPlainLines(item, columns).length;
 }
 
-export function liveRows(live: LiveState, spinnerFrame: number, columns: number): number {
+export function liveRows(live: LiveState, _spinnerFrame: number, columns: number): number {
   if (!live.tool && !live.thinking && !live.assistantText) return 0;
   let rows = 1;
   if (live.tool) {
-    rows += wrapLines(`${SPINNER[spinnerFrame % SPINNER.length]} ${live.tool.name}(${live.tool.summary})`, columns);
+    const title = live.tool.description ?? `${live.tool.name}(${live.tool.summary})`;
+    rows += wrapLines(`● ${title}`, columns);
+    if (live.tool.name === 'Bash' && live.tool.description && live.tool.command) {
+      rows += wrapLines(`  ⎿ $ ${live.tool.command}`, columns);
+    }
   }
   if (live.thinking) {
     rows += wrapLines(`✻ ${truncate(oneLine(live.thinking), 240)}`, columns);

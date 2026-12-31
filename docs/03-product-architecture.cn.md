@@ -82,7 +82,7 @@ TUI 内 /resume latest / /clear / /compact / /model kimi/kimi-k2-turbo-preview
 [ 审批框 ]          出现时替换输入框：工具名、摘要、原因、y/a/n 提示
 [ 输入框 ]          光标编辑、退格、上下历史、Ctrl+C 中断/清空/退出、Ctrl+D 退出
 [ 状态栏 ]          ✻ mogong v0.1.0 · deepseek/deepseek-flash · default ｜ ↑12.3k ↓1.2k · ctx 4% · ab12cd
-[ 动态区 ]          进行中的流式文本/思考、运行中的工具、spinner（esc 中断）
+[ 动态区 ]          进行中的流式文本/思考、运行中的工具（Bash 显示 `● description` + `⎿ $ command`）、实时运行状态行（`动词… (Ns · ↓ N tokens · 思考 Ns)`）、spinner（esc 中断）
 [ 转录视口 ]        应用内可滚动的历史区：用户消息、助手消息、工具调用、待办、系统通知；PgUp/PgDn、滚轮、Ctrl+Home/Ctrl+End 滚动；上滚时输入框上方显示「回到底部 · Ctrl+End」提示（含新消息数）
 ```
 

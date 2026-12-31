@@ -167,7 +167,9 @@ const MESSAGES = {
     'y/Enter 允许一次 · a 本次会话总是允许 · n/Esc 拒绝',
     'y/Enter allow once · a always allow this session · n/Esc deny',
   ],
-  'tui.runningStatus': ['运行中(esc 中断)', 'running (esc to interrupt)'],
+  'tui.runningEsc': ['esc 中断', 'esc to interrupt'],
+  'tui.runningTokens': ['↓ {n} tokens', '↓ {n} tokens'],
+  'tui.runningThought': ['思考 {n}s', 'thought for {n}s'],
   'tui.helpHeader': ['可用命令：', 'Available commands:'],
   'tui.helpShortcuts': [
     '快捷键：Enter 发送 · 行尾 \\ + Enter 换行 · Tab 补全命令 · 粘贴多行文本折叠为占位符、提交时展开 · 拖拽选择转录文本自动复制 · PgUp/PgDn 或滚轮滚动记录 · Ctrl+Home/Ctrl+End 顶部/底部 · Esc/Ctrl+C 中断 · 空闲时 Ctrl+C 清空输入 / 再按退出 · Ctrl+D 退出',

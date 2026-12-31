@@ -46,12 +46,34 @@ const items: TranscriptItem[] = [
       { id: 3, content: 'task three', status: 'pending' },
     ],
   },
+  {
+    id: 7,
+    kind: 'tool',
+    name: 'Bash',
+    summary: 'Listing x86 backend compiler functions — wc -l backend.rs',
+    description: 'Listing x86 backend compiler functions',
+    command: 'wc -l backend.rs encoder.rs',
+    status: 'done',
+    preview: ['42 backend.rs', '10 encoder.rs'],
+    durationMs: 34,
+  },
+  {
+    id: 8,
+    kind: 'tool',
+    name: 'Bash',
+    summary: 'Check status',
+    description: 'Check status',
+    command: 'git status',
+    status: 'denied',
+    preview: ['(无输出)'],
+    durationMs: 0,
+  },
 ];
 
 describe('itemPlainLines 与 ItemView 渲染逐行一致', () => {
   for (const columns of [40, 60, 100]) {
     for (const item of items) {
-      it(`${item.kind} @ ${columns} 列`, () => {
+      it(`${item.kind}#${item.id} @ ${columns} 列`, () => {
         const lines = itemPlainLines(item, columns);
         expect(itemRows(item, columns)).toBe(lines.length);
         const rendered = stripAnsi(renderToString(h(ItemView, { item }), { columns }))

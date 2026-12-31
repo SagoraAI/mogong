@@ -630,14 +630,16 @@ type SessionEntry =
 - 转录视口：已完成条目渲染在应用内可滚动视口中（固定高度 + `overflow="hidden"`，内层用负 `marginTop` 表示滚动偏移），只渲染与可见行区间相交的条目，不再使用 Ink `<Static>` 写入终端滚动历史；其下方动态区保留“流式中的助手消息 / 运行中工具 / spinner”、输入区与状态栏（行数计算与视口共用 `itemRows` / `liveRows` / `statusRows`）
 - 滚动（`ui/scroll.ts`）：贴底时自动跟随（sticky）；`PageUp`/`PageDown`（翻一页少一行）、鼠标滚轮（SGR 上报 DECSET 1002 + 1006，每格 3 行）、`Ctrl+Home` 到顶部、`Ctrl+End` 回到底部；上滚时在视口正下方显示提示行 `回到底部 · Ctrl+End` / `Jump to bottom · Ctrl+End`，期间有新的用户/助手消息到达则显示 `N 条新消息 · …`（在 `pushItem` 计数），左键点击该行同样回到底部；发送消息会回到最新输出并恢复跟随；`/clear` 重置滚动状态
 - 文本选择与复制（`ui/selection.ts` + `utils/clipboard.ts`）：在转录区按住左键拖动即创建选区（按显示列计算，兼容 CJK 宽字符），通过视口内绝对定位（`marginTop`/`marginLeft`）的反显覆盖层高亮；松开鼠标即复制选中文本，并在状态栏闪现 2 秒 `已复制 N 字符` / `Copied N chars`；单击或 `Esc` 清除选区（单击不会复制）；纯文本行由与 `ItemView` 逐行一致的 `itemPlainLines()` 提供（`itemRows` 也由它派生）。剪贴板策略：本机优先原生工具（macOS `pbcopy`、Windows `clip`、Linux `wl-copy` / `xclip` / `xsel`），tmux 内用 `tmux load-buffer -w -`（失败回退 `load-buffer`），否则 OSC 52（`ESC]52;c;<base64>ST`，tmux 内用 DCS passthrough 包裹）；SSH 会话跳过本机工具。`/copy [n]` 从运行时历史复制倒数第 n 条助手回复
+- 运行中实时状态行（`RunningStatus`）：忙碌时在输入框上方显示单行：动画 spinner + 旋转动词（中：思考中 / 酝酿中 / …；英：Thinking / Pondering / Metamorphosing / …，按已用时每 3 秒切换）+ `(Ns · ↓ N tokens · thought for Ns)`：本回合已用时、输出 token = 本回合已完成消息的 `usage.outputTokens` 累计 + 当前流式增量的 `estimateTextTokens()` 估算、思考用时 = 首个 `thinking_delta` 到思考结束的时长（≥1 秒才显示）。状态栏保留 `esc 中断` / `esc to interrupt` 提示；`RUNNING_STATUS_ROWS` 计入布局行数
+- Bash 工具展示：`tool_start` 从 Bash 输入提取 `description` / `command`（按 tool_use id 记录，兼容并行调用）；有 `description` 时工具标题为 `● <description>`（运行中与完成态一致，保留耗时 / 已拒绝后缀），否则沿用 `● Bash(command)` / `名称(摘要)`；运行中对带 description 的 Bash 在标题下显示 `  ⎿ $ <command>` 预览；完成态继续显示结果预览。`itemPlainLines()` 同步镜像该展示供选区/复制使用
 - 事件 → 界面映射：
 
 | AgentEvent | UI 行为 |
 |---|---|
-| `text_delta` / `thinking_delta` | 追加到动态区流式缓冲 |
-| `message` | 完整 assistant 消息推入转录区，清空流式缓冲；刷新用量 |
-| `tool_start` | 动态区显示 `◐ Tool(summary)` |
-| `tool_end` | 工具条目推入转录区（`● 名称(摘要)` + 结果预览）；刷新状态栏 |
+| `text_delta` / `thinking_delta` | 追加到动态区流式缓冲；驱动实时状态的 token 估算 / 思考计时 |
+| `message` | 完整 assistant 消息推入转录区，清空流式缓冲；刷新用量；把 `usage.outputTokens` 计入本回合累计 |
+| `tool_start` | 动态区显示运行中工具块（带 description 的 Bash 为 `● description` + `  ⎿ $ command`，否则 `● Tool(summary)`），按 tool_use id 记录 |
+| `tool_end` | 工具条目推入转录区（同标题形式 + 耗时 + 结果预览）；刷新状态栏 |
 | `todos` | 待办列表条目推入转录区 |
 | `compact` | 系统通知条目 |
 | `notice` | 系统通知条目（info / warn / error） |

@@ -85,7 +85,7 @@ inside the TUI: /resume latest / /clear / /compact / /model kimi/kimi-k2-turbo-p
 [ approval box ]    replaces the input while active: tool name, summary, reason, y/a/n hints
 [ input box ]       cursor editing, backspace, up/down history, Ctrl+C interrupt/clear/exit, Ctrl+D exit
 [ status bar ]      ✻ mogong v0.1.0 · deepseek/deepseek-flash · default ｜ ↑12.3k ↓1.2k · ctx 4% · ab12cd
-[ dynamic area ]    streaming text/thinking in progress, running tool, spinner (esc to interrupt)
+[ dynamic area ]    streaming text/thinking in progress, running tool (`● description` + `⎿ $ command` for Bash), live running status line (`Verb… (Ns · ↓ N tokens · thought for Ns)`), spinner (esc to interrupt)
 [ transcript viewport ] completed items in an in-app scrollable viewport: user messages, assistant messages, tool calls, todos, notices; PgUp/PgDn, wheel, Ctrl+Home/Ctrl+End; when scrolled up a "Jump to bottom · Ctrl+End" hint (with new-message count) appears above the input
 ```
 
