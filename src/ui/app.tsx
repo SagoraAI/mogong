@@ -1,5 +1,6 @@
 import { Box, render, Text, useApp, useInput, useStdout } from 'ink';
 import { useEffect, useRef, useState } from 'react';
+import { estimateTextTokens } from '../agent/context.js';
 import type { AgentEvent } from '../agent/loop.js';
 import type { AgentRuntime } from '../agent/runtime.js';
 import { type CommandResult, findSlashCommand, listCommands } from '../commands/registry.js';
@@ -28,6 +29,8 @@ import {
   ModelPicker,
   type ModelPickerState,
   pickerRows,
+  RUNNING_STATUS_ROWS,
+  RunningStatus,
   resultPreview,
   type SlashCommandHint,
   StatusBar,
@@ -71,6 +74,16 @@ function readStats(runtime: AgentRuntime): StatsState {
     contextRatio: runtime.contextEstimate().ratio,
     sessionId: runtime.sessionId,
   };
+}
+
+/** Bash 工具的展示信息：description 作为标题、command 作为运行中的 `$ command` 预览 */
+function extractBashInfo(name: string, input: unknown): { description?: string; command?: string } {
+  if (name !== 'Bash' || typeof input !== 'object' || input === null) return {};
+  const rec = input as Record<string, unknown>;
+  const description =
+    typeof rec.description === 'string' && rec.description.trim() ? rec.description.trim() : undefined;
+  const command = typeof rec.command === 'string' ? rec.command : undefined;
+  return { description, command };
 }
 
 /** banner 第二行的计费/来源标签（对应 Claude Code 的 "API Usage Billing"） */
@@ -128,7 +141,15 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
 
   const busyRef = useRef(false);
   const liveRef = useRef<LiveState>(EMPTY_LIVE);
-  const runningToolRef = useRef<{ name: string; summary: string } | null>(null);
+  const runningToolsRef = useRef(
+    new Map<string, { name: string; summary: string; description?: string; command?: string }>(),
+  );
+  // 运行中实时状态的计时/计数（回合开始时间、思考阶段起止、已统计的 output tokens、当前消息的流式文本）
+  const turnStartRef = useRef<number | null>(null);
+  const thinkingStartRef = useRef<number | null>(null);
+  const thinkingEndRef = useRef<number | null>(null);
+  const turnTokensRef = useRef(0);
+  const liveDeltaRef = useRef('');
   const approvalResolveRef = useRef<((resp: ApprovalResponse) => void) | null>(null);
   const initialPromptSentRef = useRef(false);
   const itemRowCacheRef = useRef<{ columns: number; rows: Map<number, number> }>({
@@ -166,8 +187,15 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     itemStarts.push(totalTranscriptRows);
     totalTranscriptRows += itemRowsList[i]!;
   }
+  const runningElapsedMs = busy && turnStartRef.current !== null ? Math.max(0, Date.now() - turnStartRef.current) : 0;
+  const runningOutputTokens = busy ? turnTokensRef.current + estimateTextTokens(liveDeltaRef.current) : 0;
+  const runningThoughtMs =
+    busy && thinkingStartRef.current !== null && thinkingEndRef.current !== null
+      ? thinkingEndRef.current - thinkingStartRef.current
+      : null;
   const contentBelowBase =
     liveRows(live, spinnerFrame, columns) +
+    (busy ? RUNNING_STATUS_ROWS : 0) +
     (approval ? approvalRows(approval, columns) : pickerRows(picker, columns) + 1 + inputRowCount) +
     statusRows({ ...stats, busy, spinnerFrame }, columns);
   const layout = computeScrollLayout({
@@ -542,21 +570,39 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     pushItem({ id: nextId(), kind: 'user', text });
     liveRef.current = EMPTY_LIVE;
     setLive(EMPTY_LIVE);
-    runningToolRef.current = null;
+    runningToolsRef.current.clear();
+    turnStartRef.current = Date.now();
+    thinkingStartRef.current = null;
+    thinkingEndRef.current = null;
+    turnTokensRef.current = 0;
+    liveDeltaRef.current = '';
 
     const handleEvent = (ev: AgentEvent): void => {
       switch (ev.type) {
         case 'text_delta':
+          liveDeltaRef.current += ev.text;
+          if (thinkingStartRef.current !== null && thinkingEndRef.current === null) {
+            thinkingEndRef.current = Date.now();
+          }
           pendingDeltasRef.current.text += ev.text;
           scheduleLiveFlush();
           break;
         case 'thinking_delta':
+          if (thinkingStartRef.current === null && thinkingEndRef.current === null) {
+            thinkingStartRef.current = Date.now();
+          }
+          liveDeltaRef.current += ev.text;
           pendingDeltasRef.current.thinking += ev.text;
           scheduleLiveFlush();
           break;
         case 'message': {
           const textContent = textOf(ev.message);
           const think = thinkingOf(ev.message);
+          if (thinkingStartRef.current !== null && thinkingEndRef.current === null) {
+            thinkingEndRef.current = Date.now();
+          }
+          turnTokensRef.current += ev.usage.outputTokens;
+          liveDeltaRef.current = '';
           // message 事件里的内容才是完整的：丢弃尚未刷新的增量缓冲
           if (flushTimerRef.current) {
             clearTimeout(flushTimerRef.current);
@@ -576,19 +622,27 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
           refreshStats();
           break;
         }
-        case 'tool_start':
-          runningToolRef.current = { name: ev.name, summary: ev.summary };
-          setLiveState((prev) => ({ ...prev, tool: { name: ev.name, summary: ev.summary } }));
+        case 'tool_start': {
+          const info = { name: ev.name, summary: ev.summary, ...extractBashInfo(ev.name, ev.input) };
+          runningToolsRef.current.set(ev.id, info);
+          if (thinkingStartRef.current !== null && thinkingEndRef.current === null) {
+            thinkingEndRef.current = Date.now();
+          }
+          setLiveState((prev) => ({ ...prev, tool: info }));
           break;
+        }
         case 'tool_end': {
-          const running = runningToolRef.current;
-          runningToolRef.current = null;
-          setLiveState((prev) => ({ ...prev, tool: null }));
+          const running = runningToolsRef.current.get(ev.id);
+          runningToolsRef.current.delete(ev.id);
+          const remaining = [...runningToolsRef.current.values()].pop() ?? null;
+          setLiveState((prev) => ({ ...prev, tool: remaining }));
           pushItem({
             id: nextId(),
             kind: 'tool',
             name: ev.name,
             summary: running?.summary ?? ev.name,
+            description: running?.description,
+            command: running?.command,
             status: ev.denied ? 'denied' : ev.result.isError ? 'error' : 'done',
             preview: resultPreview(ev.result.content),
             durationMs: ev.durationMs,
@@ -632,7 +686,11 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
       setBusy(false);
       liveRef.current = EMPTY_LIVE;
       setLive(EMPTY_LIVE);
-      runningToolRef.current = null;
+      runningToolsRef.current.clear();
+      if (thinkingStartRef.current !== null && thinkingEndRef.current === null) {
+        thinkingEndRef.current = Date.now();
+      }
+      turnStartRef.current = null;
       if (approvalResolveRef.current) {
         const resolve = approvalResolveRef.current;
         approvalResolveRef.current = null;
@@ -727,7 +785,16 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         </Box>
       ) : null}
       {layout.hintRows > 0 ? <JumpToBottomHint columns={columns} newCount={newSinceScroll} /> : null}
-      <LiveView live={live} spinnerFrame={spinnerFrame} />
+      <LiveView live={live} />
+      {busy ? (
+        <RunningStatus
+          columns={columns}
+          spinnerFrame={spinnerFrame}
+          elapsedMs={runningElapsedMs}
+          outputTokens={runningOutputTokens}
+          thoughtMs={runningThoughtMs}
+        />
+      ) : null}
       {approval ? (
         <ApprovalPrompt state={approval} />
       ) : (
