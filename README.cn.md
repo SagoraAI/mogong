@@ -44,7 +44,7 @@ npm 发布后可直接：`npm install -g mogong`。
 
 | 预设 | Key 环境变量 | 默认模型 |
 |---|---|---|
-| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-flash` |
 | `qwen`（`dashscope`） | `DASHSCOPE_API_KEY` | `qwen-plus` |
 | `zhipu`（`glm`） | `ZHIPUAI_API_KEY` | `glm-4.6` |
 | `kimi`（`moonshot`） | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |

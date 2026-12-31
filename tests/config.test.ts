@@ -139,7 +139,7 @@ describe('resolveModelConfig', () => {
   it('显式 provider + 环境变量 Key', () => {
     const r = resolveModelConfig({}, { provider: 'deepseek' }, { DEEPSEEK_API_KEY: 'sk-x' });
     expect(r.providerName).toBe('deepseek');
-    expect(r.model).toBe('deepseek-chat');
+    expect(r.model).toBe('deepseek-flash');
     expect(r.profile.baseUrl).toBe('https://api.deepseek.com/v1');
     expect(r.profile.type).toBe('openai-compatible');
     expect(r.contextWindow).toBe(128000);
@@ -175,8 +175,13 @@ describe('resolveModelConfig', () => {
 
   it('模型别名 default 表示使用默认模型，而不是字面模型名', () => {
     const env = { DEEPSEEK_API_KEY: 'k' };
-    // settings.model = "default" → 回退到预设默认模型
-    expect(resolveModelConfig({ model: 'default' }, {}, env).model).toBe('deepseek-chat');
+    // settings.model = "default" → 回退到预设默认模型，并记录 modelAlias 供界面展示
+    const fromSettings = resolveModelConfig({ model: 'default' }, {}, env);
+    expect(fromSettings.model).toBe('deepseek-flash');
+    expect(fromSettings.modelAlias).toBe('default');
+    // 未配置别名时不设置 modelAlias
+    expect(resolveModelConfig({}, {}, env).modelAlias).toBeUndefined();
+    expect(resolveModelConfig({ model: 'deepseek-reasoner' }, {}, env).modelAlias).toBeUndefined();
     // --model default → 回退到 settings.model
     expect(resolveModelConfig({ model: 'deepseek-reasoner' }, { model: 'default' }, env).model).toBe(
       'deepseek-reasoner',
@@ -186,13 +191,14 @@ describe('resolveModelConfig', () => {
       'deepseek-reasoner',
     );
     // --model provider/default 也识别别名
-    expect(resolveModelConfig({}, { model: 'deepseek/default' }, env).model).toBe('deepseek-chat');
+    expect(resolveModelConfig({}, { model: 'deepseek/default' }, env).model).toBe('deepseek-flash');
     // providers.<name>.model = "default" → 回退到预设默认，解析结果中的 profile.model 为实际模型
     const r = resolveModelConfig({ provider: 'deepseek', providers: { deepseek: { model: 'default' } } }, {}, env);
-    expect(r.model).toBe('deepseek-chat');
-    expect(r.profile.model).toBe('deepseek-chat');
+    expect(r.model).toBe('deepseek-flash');
+    expect(r.profile.model).toBe('deepseek-flash');
+    expect(r.modelAlias).toBe('default');
     // 大小写不敏感
-    expect(resolveModelConfig({}, { provider: 'deepseek', model: 'Default' }, env).model).toBe('deepseek-chat');
+    expect(resolveModelConfig({}, { provider: 'deepseek', model: 'Default' }, env).model).toBe('deepseek-flash');
     // provider 本身没有默认模型时仍然报错
     expect(() => resolveModelConfig({}, { provider: 'openai', model: 'default' }, { OPENAI_API_KEY: 'k' })).toThrow(
       /未指定模型/,

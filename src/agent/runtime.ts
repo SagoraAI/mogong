@@ -81,6 +81,7 @@ export class AgentRuntime {
   profile: ProviderProfile & { type: string };
   provider: Provider;
   model: string;
+  modelAlias?: string;
   contextWindow: number;
   maxTokens: number;
   temperature?: number;
@@ -109,6 +110,7 @@ export class AgentRuntime {
     this.providerName = opts.resolved.providerName;
     this.profile = opts.resolved.profile;
     this.model = opts.resolved.model;
+    this.modelAlias = opts.resolved.modelAlias;
     this.contextWindow = opts.resolved.contextWindow;
     this.maxTokens = opts.resolved.maxTokens;
     this.temperature = opts.resolved.temperature;
@@ -329,6 +331,7 @@ export class AgentRuntime {
     this.providerName = resolved.providerName;
     this.profile = resolved.profile;
     this.model = resolved.model;
+    this.modelAlias = resolved.modelAlias;
     this.contextWindow = resolved.contextWindow;
     this.maxTokens = resolved.maxTokens;
     this.temperature = resolved.temperature;

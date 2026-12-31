@@ -84,7 +84,7 @@ inside the TUI: /resume latest / /clear / /compact / /model kimi/kimi-k2-turbo-p
 ```
 [ approval box ]    replaces the input while active: tool name, summary, reason, y/a/n hints
 [ input box ]       cursor editing, backspace, up/down history, Ctrl+C interrupt/clear/exit, Ctrl+D exit
-[ status bar ]      ✻ mogong v0.1.0 · deepseek/deepseek-chat · default ｜ ↑12.3k ↓1.2k · ctx 4% · ab12cd
+[ status bar ]      ✻ mogong v0.1.0 · deepseek/deepseek-flash · default ｜ ↑12.3k ↓1.2k · ctx 4% · ab12cd
 [ dynamic area ]    streaming text/thinking in progress, running tool, spinner (esc to interrupt)
 [ static area ]     completed items written to terminal scrollback: user messages, assistant messages, tool calls, todos, notices
 ```

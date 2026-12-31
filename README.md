@@ -44,7 +44,7 @@ Export the API key env var of any built-in preset — provider and default model
 
 | Preset | API key env var | Default model |
 |---|---|---|
-| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-flash` |
 | `qwen` (`dashscope`) | `DASHSCOPE_API_KEY` | `qwen-plus` |
 | `zhipu` (`glm`) | `ZHIPUAI_API_KEY` | `glm-4.6` |
 | `kimi` (`moonshot`) | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |

@@ -129,7 +129,7 @@ API Key 解析顺序：`profile.apiKey` → `env[profile.apiKeyEnv]` → `env.MO
 
 | 名称 | 别名 | 默认 baseUrl | Key 环境变量 | 默认模型 |
 |---|---|---|---|---|
-| `deepseek` | — | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `deepseek` | — | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-flash` |
 | `qwen` | `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | `qwen-plus` |
 | `zhipu` | `glm`、`bigmodel` | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` | `glm-4.6` |
 | `kimi` | `moonshot` | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |
@@ -144,7 +144,7 @@ API Key 解析顺序：`profile.apiKey` → `env[profile.apiKeyEnv]` → `env.MO
 > 预设只是模板：用户 `settings.providers.<name>` 与预设逐字段合并（用户优先）。`ollama` 预设走 `/v1` 兼容端点；原生适配器已内置：`type: "ollama-native"`（Ollama `/api/chat`，NDJSON）与 `type: "gemini"`（Gemini `generateContent`，SSE，即 `gemini` 预设）。端点兼容性与实测结果见 [providers.cn.md](providers.cn.md)。
 
 **Provider 选择顺序**：`--provider` > `MOGONG_PROVIDER` > `settings.provider` > 自动探测（配置里有 key 的 profile，或环境中出现预设的 Key 环境变量）。  
-**模型选择顺序**：`--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`。两者缺失时给出带示例的 `ConfigError`。字面量 `default` 是别名，表示“使用默认模型”（类似 Claude Code 的 `model: "default"`）：在每一层都会被跳过并继续回退，最终落到 provider 的预设默认模型（如 `deepseek` → `deepseek-chat`），不会作为真实模型名发给接口。运行时 `/model default` 切回默认模型；`/model` 选择器在该 provider 有默认模型时会列出 `default (<解析后的模型>)` 一项。
+**模型选择顺序**：`--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`。两者缺失时给出带示例的 `ConfigError`。字面量 `default` 是别名，表示“使用默认模型”（类似 Claude Code 的 `model: "default"`）：在每一层都会被跳过并继续回退，最终落到 provider 的预设默认模型（如 `deepseek` → `deepseek-flash`），不会作为真实模型名发给接口。运行时 `/model default` 切回默认模型；`/model` 选择器在该 provider 有默认模型时会列出 `default (<解析后的模型>)` 一项。别名生效时，TUI banner、状态栏和 `/model` 输出均显示 `default (<解析后的模型>)`（如 `deepseek/default (deepseek-flash)`），与选择器一致；`mogong config` 输出 `resolved.modelAlias`。
 
 ### 5.3.4 OpenAI 兼容适配器（`providers/openai.ts` + `providers/sse.ts`）
 
@@ -516,7 +516,7 @@ provider 回报的 usage 优先；估算只用于压缩判定与缺失兜底。�
 | `/help` | 列出内建与自定义命令 |
 | `/clear` | 清空当前对话，新建会话 |
 | `/compact [指示]` | 立即压缩上下文（可带摘要侧重） |
-| `/model [provider/model]` | 查看或切换模型；`/model deepseek/deepseek-reasoner` 可跨 provider |
+| `/model [provider/model]` | 查看或切换模型；`/model deepseek/deepseek-v4-pro` 可跨 provider |
 | `/sessions` | 列出当前目录的历史会话（id、时间、首条消息摘要） |
 | `/resume [id]` | 恢复指定会话（`latest` 或 id 前缀）并清屏 |
 | `/permissions` | 显示当前模式与生效规则（含来源） |
@@ -701,7 +701,7 @@ mogong [options] [prompt]
 // ~/.mogong/settings.json
 {
   "provider": "deepseek",
-  "model": "deepseek-chat",
+  "model": "deepseek-flash",
   "providers": {
     "deepseek": { "apiKeyEnv": "DEEPSEEK_API_KEY" },
     "kimi":     { "apiKeyEnv": "MOONSHOT_API_KEY" },

@@ -8,7 +8,7 @@ Mogong reaches models only through the **OpenAI-compatible protocol** or built-i
 
 | Preset | Type | Default base URL | Key env var | Default model |
 |---|---|---|---|---|
-| `deepseek` | openai-compatible | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `deepseek` | openai-compatible | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-flash` |
 | `qwen` (`dashscope`) | openai-compatible | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | `qwen-plus` |
 | `zhipu` (`glm`, `bigmodel`) | openai-compatible | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` | `glm-4.6` |
 | `kimi` (`moonshot`) | openai-compatible | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |

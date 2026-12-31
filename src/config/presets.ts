@@ -13,9 +13,9 @@ export const PROVIDER_PRESETS: Record<string, ProviderPreset> = {
     type: 'openai-compatible',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
     contextWindow: 128000,
-    models: ['deepseek-chat', 'deepseek-reasoner'],
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
   },
   qwen: {
     type: 'openai-compatible',

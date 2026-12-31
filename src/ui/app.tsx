@@ -53,7 +53,7 @@ function readStats(runtime: AgentRuntime): StatsState {
   return {
     version: VERSION,
     provider: runtime.providerName,
-    model: formatModelLabel(runtime.model, runtime.contextWindow),
+    model: formatModelLabel(runtime.model, runtime.contextWindow, runtime.modelAlias),
     mode: runtime.permissions.mode,
     inputTokens: runtime.usage.inputTokens,
     outputTokens: runtime.usage.outputTokens,
@@ -84,7 +84,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         kind: 'banner',
         version: VERSION,
         provider: runtime.providerName,
-        model: formatModelLabel(runtime.model, runtime.contextWindow),
+        model: formatModelLabel(runtime.model, runtime.contextWindow, runtime.modelAlias),
         cwd: runtime.cwd,
         billing: billingLabel(runtime),
       },
@@ -230,15 +230,15 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
       defaultModel = undefined;
     }
     const options: ModelOption[] = [];
+    const defaultIsCurrent = runtime.modelAlias === DEFAULT_MODEL_ALIAS;
     if (defaultModel) {
       options.push({
         provider: runtime.providerName,
         model: DEFAULT_MODEL_ALIAS,
-        displayModel: `${DEFAULT_MODEL_ALIAS} (${formatModelLabel(defaultModel, runtime.contextWindow)})`,
-        current: runtime.model === defaultModel,
+        displayModel: formatModelLabel(defaultModel, runtime.contextWindow, DEFAULT_MODEL_ALIAS),
+        current: defaultIsCurrent,
       });
     }
-    const defaultIsCurrent = defaultModel !== undefined && runtime.model === defaultModel;
     for (const model of models) {
       options.push({
         provider: runtime.providerName,
@@ -265,7 +265,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         level: 'info',
         text: t('tui.modelSwitched', {
           provider: resolved.providerName,
-          model: formatModelLabel(resolved.model, resolved.contextWindow),
+          model: formatModelLabel(resolved.model, resolved.contextWindow, resolved.modelAlias),
           window: resolved.contextWindow,
           maxTokens: resolved.maxTokens,
         }),

@@ -57,6 +57,7 @@ function cmdConfig(cwd: string, args: CliArgs): number {
       ? {
           provider: resolved.providerName,
           model: resolved.model,
+          modelAlias: resolved.modelAlias,
           type: resolved.profile.type,
           baseUrl: resolved.profile.baseUrl,
           apiKeyEnv: resolved.profile.apiKeyEnv,

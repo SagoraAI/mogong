@@ -284,6 +284,8 @@ export interface ResolvedModelConfig {
   providerName: string;
   profile: ProviderProfile & { type: string };
   model: string;
+  /** 最上层显式配置/选择的是模型别名（如 "default"）时记录该别名，用于界面展示 "default (<解析后的模型>)" */
+  modelAlias?: string;
   contextWindow: number;
   maxTokens: number;
   temperature?: number;
@@ -394,6 +396,12 @@ export function resolveModelConfig(
   const merged = mergeProfile(preset, userProfile);
   const type = merged.type ?? (name === 'mock' ? 'mock' : name === 'ollama' ? 'ollama' : 'openai-compatible');
 
+  // 最上层显式配置/选择的模型值（不含预设默认）；若是别名，界面展示 "default (<解析后的模型>)"
+  const explicitModel = [requestedModel, env.MOGONG_MODEL, settings.model, userProfile.model].find(
+    (m) => typeof m === 'string' && m.trim() !== '',
+  );
+  const modelAlias = isDefaultModelAlias(explicitModel) ? DEFAULT_MODEL_ALIAS : undefined;
+
   // 每一层遇到别名 "default" 都跳过，继续回退到下一层（最终落到预设默认模型）
   const model = [
     requestedModel,
@@ -416,6 +424,7 @@ export function resolveModelConfig(
     providerName: name,
     profile: { ...merged, type, model },
     model,
+    modelAlias,
     contextWindow,
     maxTokens,
     temperature,
