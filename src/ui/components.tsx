@@ -219,7 +219,7 @@ export function JumpToBottomHint({ columns, newCount }: { columns: number; newCo
         ? t('tui.jumpToBottomNewOne')
         : t('tui.jumpToBottomNew', { n: newCount });
   return (
-    <Box justifyContent="flex-end" width={columns} flexShrink={0}>
+    <Box justifyContent="center" width={columns} flexShrink={0}>
       <Text color="cyan" wrap="truncate-end">
         {text}
       </Text>
