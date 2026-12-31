@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgentEvent } from '../agent/loop.js';
 import type { AgentRuntime } from '../agent/runtime.js';
 import { type CommandResult, findSlashCommand, listCommands } from '../commands/registry.js';
+import { DEFAULT_MODEL_ALIAS, resolveModelConfig } from '../config/settings.js';
 import { errorMessage } from '../core/errors.js';
 import { textOf, thinkingOf } from '../core/messages.js';
 import { formatModelLabel } from '../core/model-label.js';
@@ -217,12 +218,35 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const openModelPicker = (): void => {
     const models = runtime.profile.models?.length ? [...runtime.profile.models] : [];
     if (!models.includes(runtime.model)) models.unshift(runtime.model);
-    const options: ModelOption[] = models.map((model) => ({
-      provider: runtime.providerName,
-      model,
-      displayModel: formatModelLabel(model, runtime.contextWindow),
-      current: model === runtime.model,
-    }));
+    // 首项提供 default 别名（解析为 provider 的默认模型），无默认模型（如 openai 未配置）时省略
+    let defaultModel: string | undefined;
+    try {
+      defaultModel = resolveModelConfig(
+        runtime.settings,
+        { provider: runtime.providerName, model: DEFAULT_MODEL_ALIAS },
+        process.env,
+      ).model;
+    } catch {
+      defaultModel = undefined;
+    }
+    const options: ModelOption[] = [];
+    if (defaultModel) {
+      options.push({
+        provider: runtime.providerName,
+        model: DEFAULT_MODEL_ALIAS,
+        displayModel: `${DEFAULT_MODEL_ALIAS} (${formatModelLabel(defaultModel, runtime.contextWindow)})`,
+        current: runtime.model === defaultModel,
+      });
+    }
+    const defaultIsCurrent = defaultModel !== undefined && runtime.model === defaultModel;
+    for (const model of models) {
+      options.push({
+        provider: runtime.providerName,
+        model,
+        displayModel: formatModelLabel(model, runtime.contextWindow),
+        current: !defaultIsCurrent && model === runtime.model,
+      });
+    }
     const index = Math.max(
       0,
       options.findIndex((o) => o.current),

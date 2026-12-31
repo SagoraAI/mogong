@@ -160,8 +160,8 @@ export function builtinCommands(): SlashCommand[] {
     },
     {
       name: 'model',
-      description: '选择或切换模型（/model 打开选择列表，或 /model <provider>/<model> 直接切换）',
-      usage: '[model | provider/model]',
+      description: '选择或切换模型（/model 打开选择列表，/model <model> 或 /model default 直接切换）',
+      usage: '[model | default | provider/model]',
       source: 'builtin',
       handler(ctx) {
         const rt = ctx.runtime;
@@ -172,7 +172,7 @@ export function builtinCommands(): SlashCommand[] {
           ];
           const models = rt.profile.models ?? [];
           if (models.length > 0) lines.push(`该 provider 可选模型：${models.join(', ')}`);
-          lines.push('切换用法：/model <model>  或  /model <provider>/<model>');
+          lines.push('切换用法：/model <model>  或  /model <provider>/<model>；/model default 恢复默认模型');
           lines.push(`可用预设 provider：${Object.keys(PROVIDER_PRESETS).join(', ')}`);
           return { output: lines.join('\n') };
         }

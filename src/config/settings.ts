@@ -296,6 +296,13 @@ export function resolveApiKey(profile: ProviderProfile, env: NodeJS.ProcessEnv =
   return undefined;
 }
 
+/** 模型别名：字面量 "default" 表示“使用默认模型”（类似 Claude Code 的 model: "default"），不会作为真实模型名发给接口 */
+export const DEFAULT_MODEL_ALIAS = 'default';
+
+export function isDefaultModelAlias(model: string | undefined): boolean {
+  return typeof model === 'string' && model.trim().toLowerCase() === DEFAULT_MODEL_ALIAS;
+}
+
 export function isLocalBaseUrl(baseUrl: string | undefined): boolean {
   if (!baseUrl) return false;
   try {
@@ -387,8 +394,15 @@ export function resolveModelConfig(
   const merged = mergeProfile(preset, userProfile);
   const type = merged.type ?? (name === 'mock' ? 'mock' : name === 'ollama' ? 'ollama' : 'openai-compatible');
 
-  const model =
-    requestedModel ?? env.MOGONG_MODEL ?? settings.model ?? merged.model ?? (type === 'mock' ? 'mock' : undefined);
+  // 每一层遇到别名 "default" 都跳过，继续回退到下一层（最终落到预设默认模型）
+  const model = [
+    requestedModel,
+    env.MOGONG_MODEL,
+    settings.model,
+    merged.model,
+    preset.model,
+    type === 'mock' ? 'mock' : undefined,
+  ].find((m) => typeof m === 'string' && m.trim() !== '' && !isDefaultModelAlias(m));
 
   if (!model) {
     throw new ConfigError(t('settings.missingModel', { provider: name }));
@@ -400,7 +414,7 @@ export function resolveModelConfig(
 
   return {
     providerName: name,
-    profile: { ...merged, type },
+    profile: { ...merged, type, model },
     model,
     contextWindow,
     maxTokens,
