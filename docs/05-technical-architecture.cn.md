@@ -144,7 +144,7 @@ API Key 解析顺序：`profile.apiKey` → `env[profile.apiKeyEnv]` → `env.MO
 > 预设只是模板：用户 `settings.providers.<name>` 与预设逐字段合并（用户优先）。`ollama` 预设走 `/v1` 兼容端点；原生适配器已内置：`type: "ollama-native"`（Ollama `/api/chat`，NDJSON）与 `type: "gemini"`（Gemini `generateContent`，SSE，即 `gemini` 预设）。端点兼容性与实测结果见 [providers.cn.md](providers.cn.md)。
 
 **Provider 选择顺序**：`--provider` > `MOGONG_PROVIDER` > `settings.provider` > 自动探测（配置里有 key 的 profile，或环境中出现预设的 Key 环境变量）。  
-**模型选择顺序**：`--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`。两者缺失时给出带示例的 `ConfigError`。
+**模型选择顺序**：`--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`。两者缺失时给出带示例的 `ConfigError`。字面量 `default` 是别名，表示“使用默认模型”（类似 Claude Code 的 `model: "default"`）：在每一层都会被跳过并继续回退，最终落到 provider 的预设默认模型（如 `deepseek` → `deepseek-chat`），不会作为真实模型名发给接口。运行时 `/model default` 切回默认模型；`/model` 选择器在该 provider 有默认模型时会列出 `default (<解析后的模型>)` 一项。
 
 ### 5.3.4 OpenAI 兼容适配器（`providers/openai.ts` + `providers/sse.ts`）
 

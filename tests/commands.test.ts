@@ -259,6 +259,24 @@ describe('内建命令 handler', () => {
     expect(runtime.contextWindow).toBe(128000);
   });
 
+  it('/model default 恢复该 provider 的默认模型', () => {
+    const saved = process.env.MOGONG_MODEL;
+    delete process.env.MOGONG_MODEL;
+    try {
+      const settings: Settings = { providers: { deepseek: { apiKeyEnv: 'DEEPSEEK_API_KEY' } } };
+      const runtime = makeRuntime({ settings });
+      const cross = runCommandSync(runtime, '/model deepseek/deepseek-reasoner');
+      expect(cross?.output).toContain('deepseek/deepseek-reasoner');
+      const back = runCommandSync(runtime, '/model default');
+      expect(back?.output).toContain('已切换到 deepseek/deepseek-chat');
+      expect(runtime.providerName).toBe('deepseek');
+      expect(runtime.model).toBe('deepseek-chat');
+    } finally {
+      if (saved === undefined) delete process.env.MOGONG_MODEL;
+      else process.env.MOGONG_MODEL = saved;
+    }
+  });
+
   it('/compact：太短时提示；有历史时压缩并落盘 compact 条目', async () => {
     const runtime = makeRuntime({ turns: [{ text: '这是摘要内容' }] });
     const short = await runCommand(runtime, '/compact');

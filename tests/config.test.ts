@@ -173,6 +173,32 @@ describe('resolveModelConfig', () => {
     expect(r2.model).toBe('anthropic/claude-x');
   });
 
+  it('模型别名 default 表示使用默认模型，而不是字面模型名', () => {
+    const env = { DEEPSEEK_API_KEY: 'k' };
+    // settings.model = "default" → 回退到预设默认模型
+    expect(resolveModelConfig({ model: 'default' }, {}, env).model).toBe('deepseek-chat');
+    // --model default → 回退到 settings.model
+    expect(resolveModelConfig({ model: 'deepseek-reasoner' }, { model: 'default' }, env).model).toBe(
+      'deepseek-reasoner',
+    );
+    // MOGONG_MODEL=default → 继续回退
+    expect(resolveModelConfig({ model: 'deepseek-reasoner' }, {}, { ...env, MOGONG_MODEL: 'default' }).model).toBe(
+      'deepseek-reasoner',
+    );
+    // --model provider/default 也识别别名
+    expect(resolveModelConfig({}, { model: 'deepseek/default' }, env).model).toBe('deepseek-chat');
+    // providers.<name>.model = "default" → 回退到预设默认，解析结果中的 profile.model 为实际模型
+    const r = resolveModelConfig({ provider: 'deepseek', providers: { deepseek: { model: 'default' } } }, {}, env);
+    expect(r.model).toBe('deepseek-chat');
+    expect(r.profile.model).toBe('deepseek-chat');
+    // 大小写不敏感
+    expect(resolveModelConfig({}, { provider: 'deepseek', model: 'Default' }, env).model).toBe('deepseek-chat');
+    // provider 本身没有默认模型时仍然报错
+    expect(() => resolveModelConfig({}, { provider: 'openai', model: 'default' }, { OPENAI_API_KEY: 'k' })).toThrow(
+      /未指定模型/,
+    );
+  });
+
   it('自定义 profile 覆盖预设字段', () => {
     const settings: Settings = {
       provider: 'deepseek',

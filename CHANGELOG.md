@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`default` model alias**: `--model default`, `MOGONG_MODEL=default`, `settings.model: "default"`, `providers.<name>.model: "default"` and `/model default` mean “use the default model” (like Claude Code's `model: "default"`): the alias is skipped at each level and falls back to the provider preset's default model, never sent to the endpoint literally; the `/model` picker lists a `default (<resolved>)` entry when the provider has a default model
 - **Parallel read-only tools**: multiple `readOnly` + `concurrencySafe` tool calls in one assistant message (existing, validated, and permission-allowed) run concurrently; events and results replay in original order; writes and approval-requiring calls stay serial
 - **Native protocol adapters**: `ollama-native` (Ollama `/api/chat`, NDJSON) and `gemini` (Gemini `streamGenerateContent`, SSE, `x-goog-api-key`) with a built-in `gemini` preset (11 presets total) and a shared `fetchWithRetry` helper
 - **Skills**: `.mogong/skills/<name>/SKILL.md` (plus `~/.mogong/skills/` and plugin dirs; frontmatter `name`/`description`) indexed in the system prompt, bodies read on demand

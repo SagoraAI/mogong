@@ -147,7 +147,7 @@ API key resolution order: `profile.apiKey` → `env[profile.apiKeyEnv]` → `env
 > Presets are just templates: the user's `settings.providers.<name>` is merged field-by-field over the preset (user wins). The `ollama` preset uses the `/v1` compatible endpoint; native adapters are built in: `type: "ollama-native"` (Ollama `/api/chat`, NDJSON) and `type: "gemini"` (Gemini `generateContent`, SSE — the `gemini` preset). Endpoint compatibility and verification notes: [providers.md](providers.md).
 
 **Provider selection order**: `--provider` > `MOGONG_PROVIDER` > `settings.provider` > auto-detect (a configured profile that has a key, or a preset whose key env var exists).  
-**Model selection order**: `--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`. When missing, a `ConfigError` with examples is raised.
+**Model selection order**: `--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`. When missing, a `ConfigError` with examples is raised. The literal value `default` is an alias meaning “use the default model” (like Claude Code's `model: "default"`): it is skipped at every level and falls through to the provider's preset default (e.g. `deepseek-chat` for `deepseek`); it is never sent to the endpoint as a model name. `/model default` switches back to the default model at runtime, and the `/model` picker lists a `default (<resolved>)` entry when the provider has a default.
 
 ### 5.3.4 OpenAI-Compatible Adapter (`providers/openai.ts` + `providers/sse.ts`)
 
