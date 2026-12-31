@@ -6,8 +6,26 @@ describe('转录滚动视口', () => {
     expect(parseSgrMouse('[<64;10;5M')).toMatchObject({ x: 10, y: 5, action: 'press', wheel: 'up', leftPress: false });
     expect(parseSgrMouse('[<65;10;5M')?.wheel).toBe('down');
     expect(parseSgrMouse('[<69;10;5M')?.wheel).toBe('down');
-    expect(parseSgrMouse('[<0;10;5M')).toMatchObject({ leftPress: true, wheel: null });
-    expect(parseSgrMouse('[<0;10;5m')).toMatchObject({ leftPress: false, action: 'release' });
+    expect(parseSgrMouse('[<0;10;5M')).toMatchObject({
+      leftPress: true,
+      leftDrag: false,
+      leftRelease: false,
+      wheel: null,
+    });
+    expect(parseSgrMouse('[<0;10;5m')).toMatchObject({
+      leftPress: false,
+      leftDrag: false,
+      leftRelease: true,
+      action: 'release',
+    });
+    // 按住左键拖动（motion 位 32）
+    expect(parseSgrMouse('[<32;12;7M')).toMatchObject({
+      x: 12,
+      y: 7,
+      leftPress: false,
+      leftDrag: true,
+      leftRelease: false,
+    });
     expect(parseSgrMouse('hello')).toBeUndefined();
     expect(parseSgrMouse('[<64;10;5')).toBeUndefined();
   });

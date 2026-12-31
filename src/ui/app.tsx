@@ -1,4 +1,4 @@
-import { Box, render, useApp, useInput, useStdout } from 'ink';
+import { Box, render, Text, useApp, useInput, useStdout } from 'ink';
 import { useEffect, useRef, useState } from 'react';
 import type { AgentEvent } from '../agent/loop.js';
 import type { AgentRuntime } from '../agent/runtime.js';
@@ -10,6 +10,7 @@ import { formatModelLabel } from '../core/model-label.js';
 import { VERSION } from '../core/version.js';
 import { t } from '../i18n.js';
 import type { ApprovalResponse } from '../permissions/engine.js';
+import { copyToClipboard } from '../utils/clipboard.js';
 import {
   ApprovalPrompt,
   type ApprovalState,
@@ -17,6 +18,7 @@ import {
   EMPTY_LIVE,
   InputBox,
   ItemView,
+  itemPlainLines,
   itemRows,
   JumpToBottomHint,
   type LiveState,
@@ -32,7 +34,14 @@ import {
   statusRows,
   type TranscriptItem,
 } from './components.js';
-import { computeScrollLayout, parseSgrMouse, visibleItemRange, WHEEL_SCROLL_LINES } from './scroll.js';
+import {
+  computeScrollLayout,
+  parseSgrMouse,
+  type SgrMouseEvent,
+  visibleItemRange,
+  WHEEL_SCROLL_LINES,
+} from './scroll.js';
+import { type Selection, type SelectionPos, selectionIsEmpty, selectionSegments, selectionText } from './selection.js';
 
 export interface AppProps {
   runtime: AgentRuntime;
@@ -99,6 +108,8 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const [follow, setFollow] = useState(true);
   const [scrollTop, setScrollTop] = useState(0);
   const [newSinceScroll, setNewSinceScroll] = useState(0);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
   const [approval, setApproval] = useState<ApprovalState | null>(null);
   const [picker, setPicker] = useState<ModelPickerState | null>(null);
@@ -128,6 +139,11 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const pendingDeltasRef = useRef<{ text: string; thinking: string }>({ text: '', thinking: '' });
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrolledUpRef = useRef(false);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const plainLineCacheRef = useRef<{ columns: number; lines: Map<number, string[]> }>({
+    columns: 0,
+    lines: new Map(),
+  });
 
   // ---- 转录视口与滚动状态（应用内滚动，贴底时自动跟随最新输出）----
   const { columns, rows: termRows } = termSize;
@@ -144,7 +160,12 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     }
     return rowCount;
   });
-  const totalTranscriptRows = itemRowsList.reduce((sum, n) => sum + n, 0);
+  const itemStarts: number[] = [];
+  let totalTranscriptRows = 0;
+  for (let i = 0; i < itemRowsList.length; i++) {
+    itemStarts.push(totalTranscriptRows);
+    totalTranscriptRows += itemRowsList[i]!;
+  }
   const contentBelowBase =
     liveRows(live, spinnerFrame, columns) +
     (approval ? approvalRows(approval, columns) : pickerRows(picker, columns) + 1 + inputRowCount) +
@@ -211,12 +232,113 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     setScrollTop(0);
   };
 
+  // ---- 文本选择与复制 ----
+  // 转录纯文本（用于选区高亮与复制）：按需用 ItemView 渲染取纯文本并缓存
+  const transcriptLineAt = (row: number): string | undefined => {
+    if (row < 0 || row >= totalTranscriptRows) return undefined;
+    let idx = -1;
+    for (let i = 0; i < items.length; i++) {
+      const start = itemStarts[i]!;
+      if (row >= start && row < start + itemRowsList[i]!) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) return undefined;
+    const item = items[idx]!;
+    const cache = plainLineCacheRef.current;
+    if (cache.columns !== columns) {
+      cache.columns = columns;
+      cache.lines.clear();
+    }
+    let lines = cache.lines.get(item.id);
+    if (!lines) {
+      lines = itemPlainLines(item, columns);
+      cache.lines.set(item.id, lines);
+    }
+    return lines[row - itemStarts[idx]!];
+  };
+
+  const flashNotice = (text: string): void => {
+    setStatusNotice(text);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      setStatusNotice(null);
+    }, 2000);
+  };
+
+  useEffect(
+    () => () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    },
+    [],
+  );
+
+  const copySelection = (sel: Selection): void => {
+    const text = selectionText(sel, transcriptLineAt);
+    if (!text) return;
+    const chars = Array.from(text).length;
+    try {
+      const res = copyToClipboard(text);
+      flashNotice(
+        res.method === 'tmux-buffer' ? t('tui.copyTmuxHint', { n: chars }) : t('tui.copiedChars', { n: chars }),
+      );
+    } catch (err) {
+      flashNotice(t('tui.copyFailed', { error: errorMessage(err) }));
+    }
+  };
+
+  // 鼠标：视口内按下开始选区、拖动扩展、松开复制；点击视口外或 Esc 清除选区
+  const handleMouse = (mouse: SgrMouseEvent): void => {
+    if (layout.viewportRows <= 0) return;
+    const frameHeight = layout.viewportRows + layout.hintRows + contentBelowBase;
+    const viewportTop = termRows - frameHeight; // 视口首行对应的屏幕行号（1-based）
+    const viewportBottom = viewportTop + layout.viewportRows - 1;
+    const inViewport = mouse.y >= viewportTop && mouse.y <= viewportBottom && mouse.x >= 1 && mouse.x <= columns;
+    const cellAt = (m: SgrMouseEvent): SelectionPos => {
+      const row = Math.max(
+        layout.effectiveScrollTop,
+        Math.min(layout.effectiveScrollTop + layout.viewportRows - 1, layout.effectiveScrollTop + (m.y - viewportTop)),
+      );
+      const col = Math.max(0, Math.min(columns - 1, m.x - 1));
+      return { row, col };
+    };
+    if (mouse.leftPress) {
+      if (inViewport) {
+        const cell = cellAt(mouse);
+        setSelection({ anchor: cell, focus: cell });
+        return;
+      }
+      if (selection) setSelection(null);
+      if (layout.hintRows > 0 && mouse.y === hintScreenRow) jumpToBottom();
+      return;
+    }
+    if (mouse.leftDrag) {
+      if (!selection) return;
+      setSelection({ anchor: selection.anchor, focus: cellAt(mouse) });
+      return;
+    }
+    if (mouse.leftRelease) {
+      if (!selection) return;
+      if (selectionIsEmpty(selection)) {
+        setSelection(null);
+        return;
+      }
+      copySelection(selection);
+    }
+  };
+
   useInput((input, key) => {
     const mouse = parseSgrMouse(input);
     if (mouse) {
       if (mouse.wheel === 'up') scrollByRows(-WHEEL_SCROLL_LINES);
       else if (mouse.wheel === 'down') scrollByRows(WHEEL_SCROLL_LINES);
-      else if (mouse.leftPress && layout.hintRows > 0 && mouse.y === hintScreenRow) jumpToBottom();
+      else handleMouse(mouse);
+      return;
+    }
+    if (key.escape && selection) {
+      setSelection(null);
       return;
     }
     const page = Math.max(1, layout.viewportRows - 1);
@@ -399,7 +521,9 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   // ---- 清屏（/clear、/resume）----
   const clearTranscript = (): void => {
     itemRowCacheRef.current.rows.clear();
+    plainLineCacheRef.current.lines.clear();
     scrolledUpRef.current = false;
+    setSelection(null);
     setFollow(true);
     setScrollTop(0);
     setNewSinceScroll(0);
@@ -582,6 +706,10 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const selectionOverlay = selection
+    ? selectionSegments(selection, transcriptLineAt, layout.effectiveScrollTop, layout.viewportRows, columns)
+    : [];
+
   return (
     <Box flexDirection="column">
       {layout.viewportRows > 0 ? (
@@ -591,6 +719,11 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
               <ItemView key={item.id} item={item} />
             ))}
           </Box>
+          {selectionOverlay.map((seg) => (
+            <Box key={`sel-${seg.row}-${seg.col}`} position="absolute" marginTop={seg.row} marginLeft={seg.col}>
+              <Text inverse>{seg.text}</Text>
+            </Box>
+          ))}
         </Box>
       ) : null}
       {layout.hintRows > 0 ? <JumpToBottomHint columns={columns} newCount={newSinceScroll} /> : null}
@@ -629,6 +762,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         sessionId={stats.sessionId}
         busy={busy}
         spinnerFrame={spinnerFrame}
+        notice={statusNotice}
       />
     </Box>
   );
@@ -644,9 +778,10 @@ export interface RunTuiOptions {
 export async function runTui(opts: RunTuiOptions): Promise<void> {
   // 终端模式（退出时恢复）：
   // - bracketed paste（DECSET 2004）：粘贴内容被 ESC[200~ … ESC[201~ 包裹，InputBox 据此折叠为占位符
-  // - SGR 鼠标上报（DECSET 1000 + 1006）：滚轮滚动转录视口、点击回底提示跳转（原生文本选择需按住 Shift）
+  // - SGR 鼠标上报（DECSET 1002 + 1006）：滚轮滚动、拖动选择文本自动复制、点击回底提示跳转
+  //   （1002 = 按键事件追踪，含按住拖动；原生终端选择需按住 Shift）
   const enableTerminalModes = Boolean(process.stdout.isTTY);
-  if (enableTerminalModes) process.stdout.write('\x1b[?2004h\x1b[?1000h\x1b[?1006h');
+  if (enableTerminalModes) process.stdout.write('\x1b[?2004h\x1b[?1002h\x1b[?1006h');
   try {
     const instance = render(
       <App runtime={opts.runtime} initialPrompt={opts.initialPrompt} warnings={opts.warnings} />,
@@ -656,6 +791,6 @@ export async function runTui(opts: RunTuiOptions): Promise<void> {
     );
     await instance.waitUntilExit();
   } finally {
-    if (enableTerminalModes) process.stdout.write('\x1b[?1006l\x1b[?1000l\x1b[?2004l');
+    if (enableTerminalModes) process.stdout.write('\x1b[?1006l\x1b[?1002l\x1b[?2004l');
   }
 }

@@ -525,6 +525,7 @@ Compacted history **starts with a user message** (the summary message) to stay p
 | `/resume [id]` | Resume a session (`latest` or an id prefix) and clear the screen |
 | `/permissions` | Show the current mode and effective rules (with sources) |
 | `/cost` | Cumulative token usage, estimated cost, context usage |
+| `/copy [n]` | Copy the n-th last assistant reply (default 1) to the clipboard |
 | `/remember <text>` | Append an entry to the project's cross-session memory (`MEMORY.md`) |
 | `/rewind [n]` | Rewind the session to before the n-th last user message (default 1) and persist a `rewind` entry |
 | `/init` | Preset prompt that has the agent analyze the repo and write `MOGONG.md` |
@@ -631,7 +632,8 @@ type SessionEntry =
 Layout and display conventions are in §3.3. Implementation notes:
 
 - Transcript viewport: completed items are rendered in an in-app scrollable viewport (fixed height, `overflow="hidden"`, inner `marginTop` shifts by the scroll offset) instead of Ink `<Static>` scrollback; only the items intersecting the visible row range are rendered. The dynamic area below it holds the streaming assistant message / running tool / spinner, input area and status bar (row counts shared with the layout via `itemRows` / `liveRows` / `statusRows`)
-- Scrolling (`ui/scroll.ts`): sticky-follow at the bottom; `PageUp`/`PageDown` (one page minus one row), mouse wheel (SGR DECSET 1000 + 1006, 3 rows per tick; native text selection needs Shift), `Ctrl+Home` top, `Ctrl+End` bottom; when scrolled up a hint row appears directly below the viewport — `Jump to bottom · Ctrl+End` / `回到底部 · Ctrl+End`, or `N new messages · …` when user/assistant messages arrived while scrolled up (counted on `pushItem`), and a left click on that row also jumps to bottom. Sending a message jumps back to the bottom and resumes following; `/clear` resets the scroll state
+- Scrolling (`ui/scroll.ts`): sticky-follow at the bottom; `PageUp`/`PageDown` (one page minus one row), mouse wheel (SGR DECSET 1002 + 1006, 3 rows per tick), `Ctrl+Home` top, `Ctrl+End` bottom; when scrolled up a hint row appears directly below the viewport — `Jump to bottom · Ctrl+End` / `回到底部 · Ctrl+End`, or `N new messages · …` when user/assistant messages arrived while scrolled up (counted on `pushItem`), and a left click on that row also jumps to bottom. Sending a message jumps back to the bottom and resumes following; `/clear` resets the scroll state
+- Selection & copy (`ui/selection.ts` + `utils/clipboard.ts`): dragging with the left button over the transcript creates a selection (cell-column aware, CJK-width compatible) rendered as an inverse-video overlay positioned with absolute `marginTop`/`marginLeft` inside the clipped viewport; releasing copies the selected text and flashes `Copied N chars` / `已复制 N 字符` in the status bar for 2s; a plain click or `Esc` clears the selection (single-cell click never copies); plain text lines come from `itemPlainLines()` which mirrors `ItemView` exactly (`itemRows` derives from it). Clipboard strategy: local session prefers native tools (macOS `pbcopy`, Windows `clip`, Linux `wl-copy` / `xclip` / `xsel`), tmux sessions use `tmux load-buffer -w -` (fallback `load-buffer`), otherwise OSC 52 (`ESC]52;c;<base64>ST`, DCS-passthrough wrapped inside tmux); SSH sessions skip native tools. `/copy [n]` copies the n-th last assistant reply from runtime history
 - Event → UI mapping:
 
 | AgentEvent | UI behavior |
@@ -795,8 +797,9 @@ mogong/
 │   │   ├── components.tsx         render components / input box / approval box / status bar
 │   │   ├── input-buffer.ts        input atoms: chars and collapsed paste placeholders
 │   │   ├── scroll.ts              transcript scroll layout + SGR mouse parsing
+│   │   ├── selection.ts           text selection cells / spans / overlay segments
 │   │   └── print.ts               headless runner
-│   └── utils/ diff.ts frontmatter.ts  line-level diff; frontmatter parsing
+│   └── utils/ diff.ts frontmatter.ts clipboard.ts  line-level diff; frontmatter parsing; clipboard (native / tmux / OSC 52)
 ├── scripts/ provider-smoke.ts demo-cast.ts  real-endpoint smoke; generate an asciinema .cast demo
 └── tests/                         vitest suites (unit + MockProvider integration + MCP / SSE / OAuth fixtures + CLI smoke)
 ```
