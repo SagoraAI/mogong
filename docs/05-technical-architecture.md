@@ -51,11 +51,13 @@ type Role = 'user' | 'assistant';
 type ContentBlock =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string }
-  | { type: 'tool_use'; id: string; name: string;
-      input: Record<string, unknown>; rawArguments?: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown>; rawArguments?: string }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
 
-interface Message { role: Role; content: ContentBlock[]; }
+interface Message {
+  role: Role;
+  content: ContentBlock[];
+}
 ```
 
 - The canonical model has only two roles: `user` / `assistant`. Tool results live in **`tool_result` blocks inside a user message**, paired one-to-one with the `tool_use` blocks of the preceding assistant message
@@ -65,10 +67,13 @@ interface Message { role: Role; content: ContentBlock[]; }
 ### 5.2.2 Provider Interface & Stream Events
 
 ```ts
-type StopReason = 'end_turn' | 'tool_use' | 'max_tokens'
-                | 'stop_sequence' | 'refusal' | 'error';
+type StopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'stop_sequence' | 'refusal' | 'error';
 
-interface Usage { inputTokens: number; outputTokens: number; cacheReadTokens?: number; }
+interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+}
 
 type StreamEvent =
   | { type: 'text_delta'; text: string }
@@ -107,21 +112,21 @@ Contract: every `stream()` emits exactly one `done` event whose `message` is the
 
 ```ts
 interface ProviderProfile {
-  type?: 'openai-compatible' | 'ollama' | 'ollama-native' | 'gemini' | 'mock';  // default: openai-compatible
-  baseUrl?: string;            // e.g. https://api.deepseek.com/v1
-  apiKey?: string;             // key inline (not recommended in git)
-  apiKeyEnv?: string;          // read the key from env, e.g. DEEPSEEK_API_KEY
-  model?: string;              // default model for this provider
-  models?: string[];           // candidates shown by /model
+  type?: 'openai-compatible' | 'ollama' | 'ollama-native' | 'gemini' | 'mock'; // default: openai-compatible
+  baseUrl?: string; // e.g. https://api.deepseek.com/v1
+  apiKey?: string; // key inline (not recommended in git)
+  apiKeyEnv?: string; // read the key from env, e.g. DEEPSEEK_API_KEY
+  model?: string; // default model for this provider
+  models?: string[]; // candidates shown by /model
   contextWindow?: number;
-  maxTokens?: number;          // response cap, default 8192
+  maxTokens?: number; // response cap, default 8192
   temperature?: number;
-  streamUsage?: boolean;       // send stream_options.include_usage, default true
-  maxTokensField?: 'max_tokens' | 'max_completion_tokens';  // default max_tokens
+  streamUsage?: boolean; // send stream_options.include_usage, default true
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens'; // default max_tokens
   headers?: Record<string, string>;
-  extraBody?: Record<string, unknown>;  // merged into the request body
-  scriptPath?: string;         // mock only
-  script?: MockTurn[];         // mock only
+  extraBody?: Record<string, unknown>; // merged into the request body
+  scriptPath?: string; // mock only
+  script?: MockTurn[]; // mock only
   timeoutMs?: number;
 }
 ```
@@ -130,24 +135,24 @@ API key resolution order: `profile.apiKey` → `env[profile.apiKeyEnv]` → `env
 
 ### 5.3.3 Built-in Presets (`config/presets.ts`)
 
-| Name | Aliases | Default baseUrl | Key env var | Default model |
-|---|---|---|---|---|
-| `deepseek` | — | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-flash` |
-| `qwen` | `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | `qwen-plus` |
-| `zhipu` | `glm`, `bigmodel` | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` | `glm-4.6` |
-| `kimi` | `moonshot` | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |
-| `minimax` | — | `https://api.minimaxi.com/v1` | `MINIMAX_API_KEY` | `MiniMax-M2` |
-| `siliconflow` | — | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` | `deepseek-ai/DeepSeek-V3` |
-| `openrouter` | — | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | must be set by user |
-| `openai` | — | `https://api.openai.com/v1` | `OPENAI_API_KEY` | must be set by user |
-| `gemini` | — | `https://generativelanguage.googleapis.com` | `GEMINI_API_KEY` | `gemini-2.5-pro` |
-| `ollama` | — | `http://localhost:11434/v1` | no key | must be set by user |
-| `mock` | — | — | — | `mock` |
+| Name          | Aliases           | Default baseUrl                                     | Key env var           | Default model             |
+| ------------- | ----------------- | --------------------------------------------------- | --------------------- | ------------------------- |
+| `deepseek`    | —                 | `https://api.deepseek.com/v1`                       | `DEEPSEEK_API_KEY`    | `deepseek-flash`          |
+| `qwen`        | `dashscope`       | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY`   | `qwen-plus`               |
+| `zhipu`       | `glm`, `bigmodel` | `https://open.bigmodel.cn/api/paas/v4`              | `ZHIPUAI_API_KEY`     | `glm-4.6`                 |
+| `kimi`        | `moonshot`        | `https://api.moonshot.cn/v1`                        | `MOONSHOT_API_KEY`    | `kimi-k2-turbo-preview`   |
+| `minimax`     | —                 | `https://api.minimaxi.com/v1`                       | `MINIMAX_API_KEY`     | `MiniMax-M2`              |
+| `siliconflow` | —                 | `https://api.siliconflow.cn/v1`                     | `SILICONFLOW_API_KEY` | `deepseek-ai/DeepSeek-V3` |
+| `openrouter`  | —                 | `https://openrouter.ai/api/v1`                      | `OPENROUTER_API_KEY`  | must be set by user       |
+| `openai`      | —                 | `https://api.openai.com/v1`                         | `OPENAI_API_KEY`      | must be set by user       |
+| `gemini`      | —                 | `https://generativelanguage.googleapis.com`         | `GEMINI_API_KEY`      | `gemini-2.5-pro`          |
+| `ollama`      | —                 | `http://localhost:11434/v1`                         | no key                | must be set by user       |
+| `mock`        | —                 | —                                                   | —                     | `mock`                    |
 
 > Presets are just templates: the user's `settings.providers.<name>` is merged field-by-field over the preset (user wins). The `ollama` preset uses the `/v1` compatible endpoint; native adapters are built in: `type: "ollama-native"` (Ollama `/api/chat`, NDJSON) and `type: "gemini"` (Gemini `generateContent`, SSE — the `gemini` preset). Endpoint compatibility and verification notes: [providers.md](providers.md).
 
 **Provider selection order**: `--provider` > `MOGONG_PROVIDER` > `settings.provider` > auto-detect (a configured profile that has a key, or a preset whose key env var exists).  
-**Model selection order**: `--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`. When missing, a `ConfigError` with examples is raised. The literal value `default` is an alias meaning “use the default model” (like Claude Code's `model: "default"`): it is skipped at every level and falls through to the provider's preset default (e.g. `deepseek-flash` for `deepseek`); it is never sent to the endpoint as a model name. `/model default` switches back to the default model at runtime, and the `/model` picker lists a `default (<resolved>)` entry when the provider has a default. When the alias is in effect, the TUI banner, status bar and `/model` output show `default (<resolved model>)` (e.g. `deepseek/default (deepseek-flash)`), matching the picker; `mogong config` exposes `resolved.modelAlias`.
+**Model selection order**: `--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`. When missing, a `ConfigError` with examples is raised. The literal value `default` is an alias meaning “use the default model”: it is skipped at every level and falls through to the provider's preset default (e.g. `deepseek-flash` for `deepseek`); it is never sent to the endpoint as a model name. `/model default` switches back to the default model at runtime, and the `/model` picker lists a `default (<resolved>)` entry when the provider has a default. When the alias is in effect, the TUI banner, status bar and `/model` output show `default (<resolved model>)` (e.g. `deepseek/default (deepseek-flash)`), matching the picker; `mogong config` exposes `resolved.modelAlias`.
 
 ### 5.3.4 OpenAI-Compatible Adapter (`providers/openai.ts` + `providers/sse.ts`)
 
@@ -186,17 +191,17 @@ API key resolution order: `profile.apiKey` → `env[profile.apiKeyEnv]` → `env
 
 ### 5.4.1 Runtime Responsibilities (`runtime.ts`)
 
-| Member | Description |
-|---|---|
-| `send(prompt)` | Async generator yielding `AgentEvent`; runs the UserPromptSubmit hook, persists, and drives the loop |
-| `abort()` | Interrupts the current run (AbortController) |
-| `compact(instructions?)` | Manually compact history and persist a compact event |
-| `reset()` | `/clear`: wipe history, start a new session file, reset usage |
-| `switchModel(providerName, model)` | `/model`: hot-switch provider/model (rebuilds profile/Provider) |
-| `loadSession(filePath)` | `/resume`: rebuild history and session from JSONL |
-| `history` / `usage` / `contextEstimate()` | Power the status bar, `/cost` and compaction decisions |
-| `runSubagent(req)` | Called by the `Task` tool; runs a sub-loop in an isolated context |
-| `approver` | Assignable approval callback (interactive in TUI, non-interactive in print mode) |
+| Member                                    | Description                                                                                          |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `send(prompt)`                            | Async generator yielding `AgentEvent`; runs the UserPromptSubmit hook, persists, and drives the loop |
+| `abort()`                                 | Interrupts the current run (AbortController)                                                         |
+| `compact(instructions?)`                  | Manually compact history and persist a compact event                                                 |
+| `reset()`                                 | `/clear`: wipe history, start a new session file, reset usage                                        |
+| `switchModel(providerName, model)`        | `/model`: hot-switch provider/model (rebuilds profile/Provider)                                      |
+| `loadSession(filePath)`                   | `/resume`: rebuild history and session from JSONL                                                    |
+| `history` / `usage` / `contextEstimate()` | Power the status bar, `/cost` and compaction decisions                                               |
+| `runSubagent(req)`                        | Called by the `Task` tool; runs a sub-loop in an isolated context                                    |
+| `approver`                                | Assignable approval callback (interactive in TUI, non-interactive in print mode)                     |
 
 ### 5.4.2 AgentEvent Stream
 
@@ -208,8 +213,7 @@ type AgentEvent =
   | { type: 'message'; message: Message; stopReason: StopReason; usage: Usage }
   | { type: 'tool_start'; id: string; name: string; input: unknown; summary: string }
   | { type: 'permission_request'; id: string; name: string; summary: string; reason?: string }
-  | { type: 'tool_end'; id: string; name: string; result: ToolResult;
-      durationMs: number; denied?: boolean }
+  | { type: 'tool_end'; id: string; name: string; result: ToolResult; durationMs: number; denied?: boolean }
   | { type: 'todos'; todos: TodoItem[] }
   | { type: 'compact'; summary: string; dropped: number; usage?: Usage }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string }
@@ -266,12 +270,12 @@ tool_use block
 
 **Edge cases**:
 
-| Scenario | Behavior |
-|---|---|
-| User abort | Any tool not run / interrupted gets an `is_error: true` `tool_result` reading "Interrupted by user", persisted before ending — keeps history valid for the OpenAI protocol (assistant.tool_calls must have matching tool messages) |
-| Model call failure | `notice(error)` + `done('error')`; history stays as before the interruption; the user can type again |
-| Tool throws | Caught and returned as `tool_result(is_error)` for the model to correct itself; the loop keeps going |
-| Unknown stopReason | No tool calls means done |
+| Scenario           | Behavior                                                                                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User abort         | Any tool not run / interrupted gets an `is_error: true` `tool_result` reading "Interrupted by user", persisted before ending — keeps history valid for the OpenAI protocol (assistant.tool_calls must have matching tool messages) |
+| Model call failure | `notice(error)` + `done('error')`; history stays as before the interruption; the user can type again                                                                                                                               |
+| Tool throws        | Caught and returned as `tool_result(is_error)` for the model to correct itself; the loop keeps going                                                                                                                               |
+| Unknown stopReason | No tool calls means done                                                                                                                                                                                                           |
 
 ### 5.4.6 Subagents (`Task` Tool)
 
@@ -290,19 +294,23 @@ tool_use block
 interface Tool {
   name: string;
   description: string;
-  inputSchema: Record<string, unknown>;   // JSON Schema shown to the model (generated from zod)
-  readOnly: boolean;                      // read-only → auto-allowed by default
+  inputSchema: Record<string, unknown>; // JSON Schema shown to the model (generated from zod)
+  readOnly: boolean; // read-only → auto-allowed by default
   concurrencySafe: boolean;
   validate(input: unknown): { ok: true; value: any } | { ok: false; error: string };
   execute(input: any, ctx: ToolContext): Promise<ToolResult>;
-  formatSummary?(input: any): string;     // summary for UI / approval box
+  formatSummary?(input: any): string; // summary for UI / approval box
   getResource?(input: any): string | undefined; // for permission rule matching (command / URL etc.)
-  getPaths?(input: any): string[];              // paths involved (cwd boundary check)
+  getPaths?(input: any): string[]; // paths involved (cwd boundary check)
 }
 
 interface ToolContext {
-  cwd: string; sessionId: string; signal?: AbortSignal;
-  settings: Settings; fileState: FileStateTracker; todos: TodoList;
+  cwd: string;
+  sessionId: string;
+  signal?: AbortSignal;
+  settings: Settings;
+  fileState: FileStateTracker;
+  todos: TodoList;
   spawnSubagent?(req: SubagentRequest): Promise<ToolResult>;
   fetchFn?: typeof fetch;
 }
@@ -312,18 +320,18 @@ interface ToolContext {
 
 ### 5.5.2 Built-in Tools
 
-| Tool | Input (zod) | Read-only | Key behaviors |
-|---|---|---|---|
-| `Read` | `file_path`, `offset?` (start line, 1-based), `limit?` (default 1500 lines) | ✓ | Line-numbered (`%6d\t`); lines over 2000 chars truncated; binary (NUL) files rejected; directory rejected; records mtime/size in `fileState` |
-| `Write` | `file_path`, `content` | ✗ | Creates parent directories; reports "created/overwritten + bytes + lines"; updates `fileState` |
-| `Edit` | `file_path`, `old_string`, `new_string`, `replace_all?` | ✗ | Exact string replacement; requires the file to have been **Read first** and unchanged externally (mtime match); `old_string` must be unique (unless `replace_all`); returns a diff preview |
-| `Bash` | `command`, `timeout?` (ms, default 120s, max 600s), `description?` | ✗ | Runs `bash -c` in `cwd` in its own process group; timeout/abort kills the whole group; stdout/stderr capped at 30k chars each (head + tail); output is `Exit code` + stdout + stderr; non-zero exit is `is_error`; on Windows it uses `cmd.exe /d /s /c` and kills the tree with `taskkill /T /F` |
-| `Glob` | `pattern`, `path?` | ✓ | Self-implemented glob→regex (`*`, `**`, `?`, `{a,b}`); skips `node_modules/.git/dist/build/...` by default; newest mtime first, max 200 |
-| `Grep` | `pattern` (regex), `path?`, `glob?`, `output_mode?` (`content` / `files_with_matches` / `count`, default `files_with_matches`), `ignore_case?` | ✓ | Self-implemented walk + line-by-line regex; skips binary files and ignored dirs; max 200 files / 500 matches |
-| `TodoWrite` | `todos: [{content, status: pending\|in_progress\|completed, activeForm?}]` | ✓ | Updates session todos; the loop emits a `todos` event; no approval needed |
-| `Task` | `description`, `prompt`, `subagent_type?` | ✗ | Calls `ctx.spawnSubagent` and returns the subagent's final report |
-| `WebFetch` | `url` | ✓ | http(s) only; strips script/style/tags and decodes common entities to plain text; max 50k chars; timeout and `User-Agent` |
-| `WebSearch` | `query`, `maxResults?` (1–10, default from config or 5) | ✓ | Pluggable search providers: `tavily` (POST + `api_key`), `brave` (GET + `X-Subscription-Token`), `custom` (POST `{query, max_results}` + optional Bearer); configured via `settings.webSearch` or auto-detected `TAVILY_API_KEY` / `BRAVE_API_KEY`; returns title / URL / snippet, total capped at 15k chars |
+| Tool        | Input (zod)                                                                                                                                    | Read-only | Key behaviors                                                                                                                                                                                                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Read`      | `file_path`, `offset?` (start line, 1-based), `limit?` (default 1500 lines)                                                                    | ✓         | Line-numbered (`%6d\t`); lines over 2000 chars truncated; binary (NUL) files rejected; directory rejected; records mtime/size in `fileState`                                                                                                                                                                 |
+| `Write`     | `file_path`, `content`                                                                                                                         | ✗         | Creates parent directories; reports "created/overwritten + bytes + lines"; updates `fileState`                                                                                                                                                                                                               |
+| `Edit`      | `file_path`, `old_string`, `new_string`, `replace_all?`                                                                                        | ✗         | Exact string replacement; requires the file to have been **Read first** and unchanged externally (mtime match); `old_string` must be unique (unless `replace_all`); returns a diff preview                                                                                                                   |
+| `Bash`      | `command`, `timeout?` (ms, default 120s, max 600s), `description?`                                                                             | ✗         | Runs `bash -c` in `cwd` in its own process group; timeout/abort kills the whole group; stdout/stderr capped at 30k chars each (head + tail); output is `Exit code` + stdout + stderr; non-zero exit is `is_error`; on Windows it uses `cmd.exe /d /s /c` and kills the tree with `taskkill /T /F`            |
+| `Glob`      | `pattern`, `path?`                                                                                                                             | ✓         | Self-implemented glob→regex (`*`, `**`, `?`, `{a,b}`); skips `node_modules/.git/dist/build/...` by default; newest mtime first, max 200                                                                                                                                                                      |
+| `Grep`      | `pattern` (regex), `path?`, `glob?`, `output_mode?` (`content` / `files_with_matches` / `count`, default `files_with_matches`), `ignore_case?` | ✓         | Self-implemented walk + line-by-line regex; skips binary files and ignored dirs; max 200 files / 500 matches                                                                                                                                                                                                 |
+| `TodoWrite` | `todos: [{content, status: pending\|in_progress\|completed, activeForm?}]`                                                                     | ✓         | Updates session todos; the loop emits a `todos` event; no approval needed                                                                                                                                                                                                                                    |
+| `Task`      | `description`, `prompt`, `subagent_type?`                                                                                                      | ✗         | Calls `ctx.spawnSubagent` and returns the subagent's final report                                                                                                                                                                                                                                            |
+| `WebFetch`  | `url`                                                                                                                                          | ✓         | http(s) only; strips script/style/tags and decodes common entities to plain text; max 50k chars; timeout and `User-Agent`                                                                                                                                                                                    |
+| `WebSearch` | `query`, `maxResults?` (1–10, default from config or 5)                                                                                        | ✓         | Pluggable search providers: `tavily` (POST + `api_key`), `brave` (GET + `X-Subscription-Token`), `custom` (POST `{query, max_results}` + optional Bearer); configured via `settings.webSearch` or auto-detected `TAVILY_API_KEY` / `BRAVE_API_KEY`; returns title / URL / snippet, total capped at 15k chars |
 
 > Roadmap: `NotebookEdit`, a Skills-loading tool, background task management.
 
@@ -338,12 +346,12 @@ interface ToolContext {
 
 ### 5.6.1 Permission Modes
 
-| Mode | Behavior |
-|---|---|
-| `default` | Read-only tools are auto-allowed; side-effecting tools (Write/Edit/Bash etc.) need approval |
-| `acceptEdits` | Like default, but auto-allows `Edit` / `Write` |
-| `plan` | Read-only analysis mode: every non-read-only tool is denied ("plan mode is read-only") |
-| `bypassPermissions` | Everything except built-in hard denials is allowed (yolo; use with care) |
+| Mode                | Behavior                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `default`           | Read-only tools are auto-allowed; side-effecting tools (Write/Edit/Bash etc.) need approval |
+| `acceptEdits`       | Like default, but auto-allows `Edit` / `Write`                                              |
+| `plan`              | Read-only analysis mode: every non-read-only tool is denied ("plan mode is read-only")      |
+| `bypassPermissions` | Everything except built-in hard denials is allowed (yolo; use with care)                    |
 
 Mode source: `--permission-mode` > `MOGONG_PERMISSION_MODE` > `settings.permissions.defaultMode` > `default`.
 
@@ -391,8 +399,17 @@ Rule sources: `settings.permissions.{allow,deny,ask}` (merged across global + pr
 The engine is a pure class `PermissionEngine` (cwd, rules and mode injected in the constructor) and never touches the terminal; approval is injected via `Approver`:
 
 ```ts
-interface ApprovalRequest { toolName: string; input: unknown; summary: string; reason?: string; }
-interface ApprovalResponse { approved: boolean; always?: boolean; reason?: string; }
+interface ApprovalRequest {
+  toolName: string;
+  input: unknown;
+  summary: string;
+  reason?: string;
+}
+interface ApprovalResponse {
+  approved: boolean;
+  always?: boolean;
+  reason?: string;
+}
 type Approver = (req: ApprovalRequest) => Promise<ApprovalResponse>;
 ```
 
@@ -473,11 +490,11 @@ Compacted history **starts with a user message** (the summary message) to stay p
 - **Input**: JSON payload `{hook_event_name, session_id, cwd, tool_name?, tool_input?, tool_response?, prompt?}` written to stdin, then stdin is closed
 - **Output & exit codes**:
 
-| Exit code / output | Semantics |
-|---|---|
-| `0` | Success; if stdout is JSON: `decision: "block"` → block and use `reason`; `additionalContext` (or `hookSpecificOutput.additionalContext`) is appended as context |
-| `2` | Block: stderr text is the reason (PreToolUse → the tool does not run and gets an error result; UserPromptSubmit → the submission is cancelled) |
-| other / timeout (default 60s) / spawn failure | Non-blocking: record `notice(warn)` and continue |
+| Exit code / output                            | Semantics                                                                                                                                                        |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`                                           | Success; if stdout is JSON: `decision: "block"` → block and use `reason`; `additionalContext` (or `hookSpecificOutput.additionalContext`) is appended as context |
+| `2`                                           | Block: stderr text is the reason (PreToolUse → the tool does not run and gets an error result; UserPromptSubmit → the submission is cancelled)                   |
+| other / timeout (default 60s) / spawn failure | Non-blocking: record `notice(warn)` and continue                                                                                                                 |
 
 - If the matcher fails to compile it is treated as an exact match; non-tool events ignore the matcher
 
@@ -515,28 +532,29 @@ Compacted history **starts with a user message** (the summary message) to stay p
 
 ### 5.8.3 Slash Commands (`src/commands/registry.ts`)
 
-| Command | Description |
-|---|---|
-| `/help` | List built-in and custom commands |
-| `/clear` | Clear the conversation and start a new session |
-| `/compact [instructions]` | Compact context immediately (optional summary focus) |
-| `/model [provider/model]` | Show or switch models; `/model deepseek/deepseek-v4-pro` can cross providers |
-| `/sessions` | List past sessions of this directory (id, time, first-message preview) |
-| `/resume [id]` | Resume a session (`latest` or an id prefix) and clear the screen |
-| `/permissions` | Show the current mode and effective rules (with sources) |
-| `/cost` | Cumulative token usage, estimated cost, context usage |
-| `/copy [n]` | Copy the n-th last assistant reply (default 1) to the clipboard |
-| `/remember <text>` | Append an entry to the project's cross-session memory (`MEMORY.md`) |
-| `/rewind [n]` | Rewind the session to before the n-th last user message (default 1) and persist a `rewind` entry |
-| `/init` | Preset prompt that has the agent analyze the repo and write `MOGONG.md` |
-| `/exit` | Quit |
+| Command                   | Description                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/help`                   | List built-in and custom commands                                                                |
+| `/clear`                  | Clear the conversation and start a new session                                                   |
+| `/compact [instructions]` | Compact context immediately (optional summary focus)                                             |
+| `/model [provider/model]` | Show or switch models; `/model deepseek/deepseek-v4-pro` can cross providers                     |
+| `/sessions`               | List past sessions of this directory (id, time, first-message preview)                           |
+| `/resume [id]`            | Resume a session (`latest` or an id prefix) and clear the screen                                 |
+| `/permissions`            | Show the current mode and effective rules (with sources)                                         |
+| `/cost`                   | Cumulative token usage, estimated cost, context usage                                            |
+| `/copy [n]`               | Copy the n-th last assistant reply (default 1) to the clipboard                                  |
+| `/remember <text>`        | Append an entry to the project's cross-session memory (`MEMORY.md`)                              |
+| `/rewind [n]`             | Rewind the session to before the n-th last user message (default 1) and persist a `rewind` entry |
+| `/init`                   | Preset prompt that has the agent analyze the repo and write `MOGONG.md`                          |
+| `/exit`                   | Quit                                                                                             |
 
 **Custom commands**: `.mogong/commands/<name>.md` (project) and `~/.mogong/commands/<name>.md` (user; project wins on conflict). Optional frontmatter (`description`, `argument-hint`); the body is a prompt template where `$ARGUMENTS` is replaced by the invocation arguments, e.g.:
 
 ```markdown
 ---
-description: Review the current staged changes
----
+
+## description: Review the current staged changes
+
 Review the staged changes (git diff --cached), focusing on correctness, edge cases and
 security. For each issue give file:line and a suggested fix.
 Extra requirements: $ARGUMENTS
@@ -556,13 +574,17 @@ A plugin is a directory with a `plugin.json` manifest at `.mogong/plugins/<dir>/
 
 ```jsonc
 {
-  "name": "my-plugin",            // defaults to the directory name
+  "name": "my-plugin", // defaults to the directory name
   "version": "0.1.0",
   "description": "...",
-  "enabled": true,                // false = ignored
-  "commands": "commands",         // custom command dir (relative to the plugin dir, default commands)
-  "skills": "skills",             // skills dir (default skills)
-  "hooks": { "PostToolUse": [ /* same shape as settings.hooks */ ] },
+  "enabled": true, // false = ignored
+  "commands": "commands", // custom command dir (relative to the plugin dir, default commands)
+  "skills": "skills", // skills dir (default skills)
+  "hooks": {
+    "PostToolUse": [
+      /* same shape as settings.hooks */
+    ]
+  },
   "mcpServers": { "svc": { "command": "node", "args": ["srv.js"] } }
 }
 ```
@@ -610,8 +632,8 @@ type SessionEntry =
   | { type: 'meta'; sessionId: string; cwd: string; provider: string; model: string; createdAt: string }
   | { type: 'message'; role: Role; content: ContentBlock[]; usage?: Usage; timestamp: string }
   | { type: 'compact'; summary: string; kept: Message[]; dropped: number; timestamp: string }
-  | { type: 'rewind'; kept: Message[]; timestamp: string }   // history after a /rewind
-  | { type: 'usage'; usage: Usage; timestamp: string }   // usage without a message (e.g. subagents)
+  | { type: 'rewind'; kept: Message[]; timestamp: string } // history after a /rewind
+  | { type: 'usage'; usage: Usage; timestamp: string }; // usage without a message (e.g. subagents)
 ```
 
 - Written synchronously with `appendFileSync`, one valid JSON per line; a crash can corrupt at most the last line (bad lines are skipped when reading)
@@ -627,31 +649,40 @@ type SessionEntry =
 
 ## 5.10 UI Layer (`src/ui/`)
 
-### 5.10.1 Ink TUI (`app.tsx` + `components.tsx`)
+### 5.10.1 Ink TUI (`app.tsx` orchestration + `hooks/` + `components/`)
 
 Layout and display conventions are in §3.3. Implementation notes:
 
+- Source layout: `app.tsx` is orchestration only; view state lives in hooks (`useTranscriptViewport` scrolling/visible range/anchor, `useTextSelection` selection/copy/mouse, `useExpansionState` condensed/detailed expansion, `useKeybindings`), and components are split by directory: `components/messages/` per-message views + `Messages`, `components/MarkdownView.tsx`, `components/Spinner/`, `components/shell/` (live Bash preview), `components/PromptInput/` (InputBox, history search, suggestions, paste placeholder in `inputBuffer.ts`), `components/transcript/` (viewport, selection highlight, row estimation in `rows.ts`), `design-system/KeyboardShortcutHint.tsx`. `components.tsx` remains a compatibility barrel. Tools live in `tools/<Name>Tool/index.ts`, background task management in `tasks/background.ts`, and tool result renderers in `toolResults/` (`BashToolResultMessage` etc.)
+
 - Transcript viewport: completed items are rendered in an in-app scrollable viewport (fixed height, `overflow="hidden"`, inner `marginTop` shifts by the scroll offset) instead of Ink `<Static>` scrollback; only the items intersecting the visible row range are rendered. The dynamic area below it holds the streaming assistant message / running tool / spinner, input area and status bar (row counts shared with the layout via `itemRows` / `liveRows` / `statusRows`)
-- Scrolling (`ui/scroll.ts`): sticky-follow at the bottom; `PageUp`/`PageDown` (one page minus one row), mouse wheel (SGR DECSET 1002 + 1006, 3 rows per tick), `Ctrl+Home` top, `Ctrl+End` bottom; when scrolled up a hint row appears directly below the viewport — `Jump to bottom · Ctrl+End` / `回到底部 · Ctrl+End`, or `N new messages · …` when user/assistant messages arrived while scrolled up (counted on `pushItem`), and a left click on that row also jumps to bottom. Sending a message jumps back to the bottom and resumes following; `/clear` resets the scroll state
-- Selection & copy (`ui/selection.ts` + `utils/clipboard.ts`): dragging with the left button over the transcript creates a selection (cell-column aware, CJK-width compatible) rendered as an inverse-video overlay positioned with absolute `marginTop`/`marginLeft` inside the clipped viewport; releasing copies the selected text and flashes `Copied N chars` / `已复制 N 字符` in the status bar for 2s; a plain click or `Esc` clears the selection (single-cell click never copies); plain text lines come from `itemPlainLines()` which mirrors `ItemView` exactly (`itemRows` derives from it). Clipboard strategy: local session prefers native tools (macOS `pbcopy`, Windows `clip`, Linux `wl-copy` / `xclip` / `xsel`), tmux sessions use `tmux load-buffer -w -` (fallback `load-buffer`), otherwise OSC 52 (`ESC]52;c;<base64>ST`, DCS-passthrough wrapped inside tmux); SSH sessions skip native tools. `/copy [n]` copies the n-th last assistant reply from runtime history
-- Running status line (`RunningStatus`): while busy, a single line above the input shows an animated spinner, a rotating verb (zh: 思考中 / 酝酿中 / …; en: Thinking / Pondering / Metamorphosing / …, switching every 3s from elapsed time) and `(Ns · ↓ N tokens · thought for Ns)`: elapsed since the turn started, output tokens = accumulated `usage.outputTokens` of completed messages in this turn plus `estimateTextTokens()` of the current streaming deltas, and thinking duration measured from the first `thinking_delta` to its end (shown once ≥1s). The status bar keeps the `esc 中断` / `esc to interrupt` hint; `RUNNING_STATUS_ROWS` is included in the layout row count
-- Bash tool display: `tool_start` extracts `description` / `command` from Bash input (tracked per tool_use id, supporting parallel calls); when `description` is present the tool title is `● <description>` (live and completed, duration/denied suffixes preserved), otherwise the existing `● Bash(command)` / `name(summary)` form; while running, LiveView adds a `  ⎿ $ <command>` preview line for Bash with a description; completed items keep the result preview. `itemPlainLines()` mirrors this for selection/copy
+- Scrolling (`ui/ink/scrollBox.ts` + `hooks/useTranscriptViewport.ts`; viewport rendering in `components/transcript/TranscriptViewport.tsx`): sticky-follow at the bottom; `PageUp`/`PageDown` (one page minus one row), mouse wheel (SGR DECSET 1002 + 1006, 3 rows per tick), `Ctrl+Home` top, `Ctrl+End` bottom; when scrolled up a hint row appears directly below the viewport — `Jump to bottom · Ctrl+End` / `回到底部 · Ctrl+End`, or `N new messages · …` when user/assistant messages arrived while scrolled up (counted on `pushItem`), and a left click on that row also jumps to bottom. Sending a message jumps back to the bottom and resumes following; `/clear` resets the scroll state
+- Selection & copy (`ui/ink/selection.ts` + `hooks/useTextSelection.ts` + `components/transcript/SelectionHighlight.tsx` + `utils/clipboard.ts`): dragging with the left button over the transcript creates a selection (cell-column aware, CJK-width compatible) rendered as an inverse-video overlay positioned with absolute `marginTop`/`marginLeft` inside the clipped viewport; releasing copies the selected text and flashes `Copied N chars` / `已复制 N 字符` in the status bar for 2s; right-click copies the current selection again, or with no selection pastes the clipboard text through the same paste path as `Ctrl+V` (empty clipboard flashes a notice); `Ctrl+C` with an active selection copies it and clears the selection (instead of clearing the input / exiting), and any other key (typing, paste, …) clears the selection; the selection is mirrored in a ref so fast drags whose press/motion/release arrive in one input chunk still copy on release; a plain click or `Esc` clears the selection (single-cell click never copies); plain text lines come from `itemPlainLines()` which mirrors `ItemView` exactly (`itemRows` derives from it). Clipboard strategy: local session prefers native tools (macOS `pbcopy`, Windows `clip`, Linux `wl-copy` / `xclip` / `xsel`), tmux sessions use `tmux load-buffer -w -` (fallback `load-buffer`), otherwise OSC 52 (`ESC]52;c;<base64>ST`, DCS-passthrough wrapped inside tmux); SSH sessions skip native tools. `/copy [n]` copies the n-th last assistant reply from runtime history
+- Condensed session display (`buildDisplayItems` / `summaryText`): by default (`expandAll=false`) consecutive `tool` items and thinking-only `assistant` items within a turn fold into a `summary` item (negative id `-lastWorkItemId` for stable row/plain-line cache keys), counting tools by category (Read → files read, Grep → patterns searched, Glob → directories listed, Edit/Write → files edited, Bash → shell commands, others → tools called; `status === 'error'` counts as failed). Thinking time is accumulated per phase into `assistant.thinkingMs` (started by `thinking_delta`, closed and carried over on `message` / `tool_start`) and rendered in fixed English wording (never translated). The activity line is `  <clauses joined by ", ">[ · N failed]` — not dimmed while its turn is active (`active`), dimmed after completion, failure part in red; tool/thinking items and interstitial assistant text (text followed by later tool/thinking work in the same turn) are hidden in condensed mode without breaking the summary, while the final response text stays (with thinking stripped). Left-clicking anywhere in the transcript or pressing `Ctrl+O` toggles `expandAll` between the summary view and the full detailed view (clearing row/plain-line caches); in the detailed view clicking an expandable item expands/collapses its tool output or thinking individually (anchoring the viewport top), while clicking elsewhere folds back to the condensed view. In condensed mode `LiveView` hides streaming thinking text (`showThinking={expandAll}`) while the running tool stays live below the summary; running-status spinner frames (macOS `· ✢ ✳ ✶ ✻ ✽`, Linux `· ✢ * ✶ ✻ ✽`) and the English verb list has 193 verbs, including Infusing / Julienning)
+- Turn completion line (`completion` item / `completionText` / `completionVerbFor` / `formatDoneTime`): `runAgentTurn` records `turnDoneReasonRef` from the `done` event; in `finally`, when the reason is `completed` or `max_turns` and `turnStartRef` is valid, it deterministically picks a verb from `TURN_COMPLETION_VERBS` (Baked / Brewed / Churned / Cogitated / Cooked / Crunched / Sautéed / Worked) using an FNV-1a 32-bit hash of `runtime.sessionId:turnSeq` and pushes a `completion` item (`durationMs = endedAt - startedAt`, `doneAt = endedAt`); it renders as the dim line `✻ <Verb> for <duration> · done <H:MM>` (`formatElapsedSeconds` + local 24-hour `H:MM`), a non-work item kept in both condensed and detailed views after the final reply
+- Background commands (`BackgroundTaskManager` in `tasks/background.ts` + `tools/BashTool/index.ts`): the Bash input adds `run_in_background` (returns `Command running in the background with ID: bash_N` immediately; `ToolResult.display = "Running in the background"` is used for the TUI preview while the model still sees the full content); background tasks are registered via `BackgroundTaskManager.register()` and `handle.finish(exitCode, output)` marks them `completed`/`failed` and notifies subscribers on process close. A foreground Bash registers a `ForegroundBash` entry; pressing `Ctrl+B` during it calls `runtime.moveForegroundBashToBackground()` → `detachForeground()` → converts the same child into a background task and resolves the tool result immediately so the model continues. LiveView shows `     (ctrl+b to run in background)` below a running Bash. The TUI subscribes to `runtime.backgroundTasks`: on completion it pushes a `background` item (`backgroundText()` renders `Background command "<description>" completed (exit code 0)` / `failed with exit code N`, a non-work item that breaks activity-line groups); when idle it automatically starts the next turn (`runAgentTurn(..., { hiddenUser: true })`, no `❯` user message) handing `[Background command ...]` plus the command and output tail to the model; when busy the notification is queued in `pendingBackgroundRef` and processed after the current turn.
+- Markdown rendering (`utils/markdown.ts` + `components/MarkdownView.tsx`): a lightweight self-contained Markdown parser/layout that emits per-line styled `MdSpan`s (`MdStyle`: bold/italic/underline/dim/color). `hasMarkdownSyntax()` checks for syntax; without syntax the assistant body keeps the original `<Text>` + `wrapToLines` fast path (preserving existing tests/wrapping). Blocks: fenced code blocks (` ``` `/`~~~`, gray, hard-wrapped), headings (`#`–`######` with `#` removed; h1 bold+italic+underline, others bold), horizontal rules, aligned tables (`| a | b |` + `|---|` separator), blockquotes (`│ ` dim bar + italic, bar kept on continuation lines), unordered/ordered/task lists (`- `, `1. `, `☐`/`☑`, nested by indent, hanging indents on wrap; prefix cells excluded from break candidates), paragraphs (line breaks kept); inline bold, italic (snake_case identifiers not misread), inline code (yellow), `[text](url)` (cyan underlined, text only), images, backslash escapes, no strikethrough. `wrapMdSpans()` wraps by terminal display width (`string-width`, CJK double-width) preserving styles; `layoutMarkdown()` inserts blank lines between blocks and trims leading/trailing blanks; `MarkdownView` renders each line as nested styled `<Text>` inside `<Text wrap="truncate-end">`; `itemPlainLines()` uses `markdownPlainLines()` from the same layout for selection/copy and exact row parity; `LiveView`/`liveRows` use the Markdown layout for streaming assistant text too; `ItemView` uses `MarkdownView` when `hasMarkdownSyntax` is true
+- Collapsible details & click-to-expand (`toolOutputParts` / `toolDisplayLines` / `thinkingLine` / `clickTogglesExpansion`): tool items keep the full `output` (Bash results first pass through `cleanToolOutput()`, which strips the internal format: `Exit code: 0` and `stdout:` / `stderr:` labels are hidden on success, failures keep `Exit code: N`, timeout/abort notices are preserved, and empty output becomes `(no output)`); by default only the compact `resultPreview()` is shown (max 3 lines, ≤120 chars/line, ending with `… (N lines)` when truncated) plus a dim `(ctrl+o to expand)` / `(ctrl+o 展开)` hint; assistant thinking collapses to a **single line** truncated to the terminal display width (`truncateToWidth`, never wider than `columns`) with the same hint when cut. Expansion is controlled by `expandAll` (toggled by `Ctrl+O` between condensed/detailed view, clearing per-item overrides and resetting `transcriptShowAll`), `transcriptShowAll` (toggled by `Ctrl+E` inside the detailed view between expand-all and collapsed previews, clearing overrides) and `expandOverrides` (per item id), with effective state `override ?? (expandAll ? transcriptShowAll : false)`; in the detailed view `Esc` or `q` with empty input (Transcript context `transcript:exit`) returns to the condensed view via `InputBox.onExitTranscript`. A plain left click (press/release in the same cell, no drag) on a tool item's content rows or a truncated thinking line toggles that item (`clickTogglesExpansion` hit-tests `itemPlainLines` row ranges; an expanded thinking block remains clickable across all wrapped rows), with the “Click to expand collapsed tool results” / `ctrl+o to expand` hints; a ±1-column jitter on the same row is tolerated as a click on expandable items. When expanding a single item by click while following at the bottom, the viewport top is anchored (leaving follow mode and showing the Jump-to-bottom hint) so the new content stays visible below the clicked item instead of being pushed off-screen. Expanded tools show the full trimmed output lines and expanded thinking shows the full text; `ItemView` / `itemPlainLines` / `itemRows` all take `expanded` and `columns` arguments and stay in sync, the row/plain-line caches are invalidated on change, and `/clear` resets expansion state. Tool result prefixes: first line `  ⎿  ` (two spaces after `⎿`), continuations indented 5 columns
+- Keybindings (`ui/keybindings/`: `types`/`parser`/`resolver`/`validate`/`schema`/`defaultBindings`/`loadUserBindings`/`shortcutFormat`/`useShortcutDisplay` + `components/PromptInput/historySearch.ts`): follows the `keybindings.json` shape and action names, with contexts `Global / Chat / Scroll / Task / Transcript / HistorySearch / Confirmation` and built-in default bindings (Global: ctrl+c, ctrl+d, ctrl+l, ctrl+t, ctrl+o, ctrl+r, ctrl+shift+c; Chat: escape, shift+tab, meta+p, enter, up/down; Scroll: pageup/pagedown/ctrl+home/ctrl+end; Task: ctrl+b; Transcript: ctrl+e, escape, q; HistorySearch: ctrl+r, escape/tab, ctrl+c, enter). `parseKeystroke`/`parseChord` support modifier aliases (ctrl/control, alt/opt/option, shift, meta, cmd/command/super/win, esc/return/space/arrows) and space-separated multi-key chords; user config `~/.mogong/keybindings.json` (array of `{context, bindings}` blocks, values are actions or `null` to unbind) is appended after defaults with last match winning; `ctrl+c`/`ctrl+d` are reserved and cannot be rebound; unknown contexts/actions, bad chords and invalid JSON are ignored with `warnings`; `KeybindingResolver` supports chord prefixes (`chord_started`)/cancellation and `shortcut(action, context, fallback)` for display text after user overrides. Implemented actions: Shift+Tab `chat:cycleMode` calls `runtime.cyclePermissionMode()` (`nextPermissionMode` in `permissions/engine.ts`: `default → acceptEdits → plan → default`, skipping bypassPermissions), refreshes the status bar and flashes a notice; Alt+P `chat:modelPicker` opens the model picker; Ctrl+R `history:search` opens an incremental history search in InputBox (`historyMatches` case-insensitive, newest first; header `(reverse-i-search)`, actions `historySearch:next/accept/cancel/execute` for cycle/accept/restore/execute); Ctrl+T `app:toggleTodos` filters `todos` items before `buildDisplayItems`; Ctrl+L `app:redraw` writes `ESC[2J ESC[3J ESC[H` and injects a zero-width `ESC[0m` toggled by `redrawNonce` in StatusBar to force Ink to repaint the whole frame; Ctrl+Shift+C `selection:copy` copies the selection only; Ctrl+B `task:background`; `runInBackgroundHint()` shows `ctrl+b ctrl+b (twice)` inside tmux (`TMUX` env). InputBox's `useInput` is active when `active || busy` (while busy only Esc/Ctrl+C interrupt, fixing interruption during runs) and history-search/selection (`selectionActive`) states participate in Esc precedence (an active selection is cleared first, never exiting the detailed view). UI hints read custom bindings dynamically: `expandHint()` shows the configured `app:toggleTranscript` key in `(ctrl+o 展开)`/`(ctrl+o to expand)`, while `runInBackgroundHint()` / `components/design-system/KeyboardShortcutHint.tsx` render the `task:background` hint.
+- Running status line (`RunningStatus`; `components/Spinner/SpinnerAnimationRow.tsx` + `SpinnerGlyph.tsx` + `verbs.ts`): while busy, a single line above the input shows an animated spinner, a rotating verb (zh: 思考中 / 酝酿中 / …; en: Thinking / Pondering / Metamorphosing / …, switching every 3s from elapsed time) and `(Ns · ↓ N tokens · thought for Ns)`: elapsed since the turn started, output tokens = accumulated `usage.outputTokens` of completed messages in this turn plus `estimateTextTokens()` of the current streaming deltas, and thinking duration measured from the first `thinking_delta` to its end (shown once ≥1s). The status bar keeps the `esc 中断` / `esc to interrupt` hint; `RUNNING_STATUS_ROWS` is included in the layout row count
+- Bash tool display: `tool_start` extracts `description` / `command` and records `startedAt` (tracked per tool_use id, supporting parallel calls); when `description` is present the tool title is `● <description>` (completed items keep duration/denied suffixes), otherwise the existing `● Bash(command)` / `name(summary)` form; while running the title appends elapsed time `· 4m 19s` (shown once ≥1s; `formatElapsedSeconds` puts a space between minutes and seconds) and Bash with a description shows a multi-line command preview (`liveBashCommandLines`: first line `  ⎿  $ cmd`, continuations indented 5 columns, at most 5 lines, truncated to the column width with `… (elapsed)` appended to the last line when more lines exist or a line is too wide); completed output passes through `cleanToolOutput()` before the result preview. `itemPlainLines()` / `liveRows()` mirror this for selection/copy and layout
+- Tip line (`TipLine`): a single dim rotating hint line above the input (below the running status), `提示：...` / `Tip: ...`, 5 tips switching every 15s; hidden while an approval box or model picker is shown and counted in the layout via `TIP_ROWS`
 - Event → UI mapping:
 
-| AgentEvent | UI behavior |
-|---|---|
-| `text_delta` / `thinking_delta` | Append to the dynamic streaming buffer; feed the running status token estimate / thinking timer |
-| `message` | Push the complete assistant message to the transcript, clear the streaming buffer; refresh usage; add `usage.outputTokens` to the turn total |
-| `tool_start` | Dynamic area shows the running tool block (`● description` + `  ⎿ $ command` for Bash with description, otherwise `● Tool(summary)`), recorded per tool_use id |
-| `tool_end` | Push a tool item to the transcript (same title form + duration + result preview); refresh the status bar |
-| `todos` | Push a todo-list item to the transcript |
-| `compact` | System notice item |
-| `notice` | System notice item (info / warn / error) |
-| `done` | End the running state; the input box returns |
+| AgentEvent                      | UI behavior                                                                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text_delta` / `thinking_delta` | Append to the dynamic streaming buffer; feed the running status token estimate / thinking timer                                                                |
+| `message`                       | Push the complete assistant message to the transcript, clear the streaming buffer; refresh usage; add `usage.outputTokens` to the turn total                   |
+| `tool_start`                    | Dynamic area shows the running tool block (`● description` + `  ⎿ $ command` for Bash with description, otherwise `● Tool(summary)`), recorded per tool_use id |
+| `tool_end`                      | Push a tool item to the transcript (same title form + duration + result preview); refresh the status bar                                                       |
+| `todos`                         | Push a todo-list item to the transcript                                                                                                                        |
+| `compact`                       | System notice item                                                                                                                                             |
+| `notice`                        | System notice item (info / warn / error)                                                                                                                       |
+| `done`                          | End the running state; the input box returns                                                                                                                   |
 
 - Streaming throttle: `text_delta` / `thinking_delta` accumulate in a buffer and flush together about every 40ms (the `message` event carries the complete message and discards the pending buffer), avoiding a re-render per token
 - Approval: the `Approver` callback pops the approval box through React state and returns a Promise; while the approval box is active the main input box has `isActive: false`
-- Input: controlled atom buffer (`ui/input-buffer.ts`: `char` atoms plus `paste` atoms for collapsed pastes) with cursor; arrow keys, Backspace/Delete (deletes a whole paste placeholder at once), up/down history, Enter submits and expands paste placeholders back to their full text; `Tab` completes slash commands (single match completes, multiple matches complete the common prefix); a trailing `\` + Enter inserts a newline (multiline input); while running Esc/Ctrl+C call `runtime.abort()`
+- Input: controlled atom buffer (`ui/input-buffer.ts`: `char` atoms plus `paste` atoms for collapsed pastes) with cursor; arrow keys, Backspace/Delete (deletes a whole paste placeholder at once), up/down history, Enter submits and expands paste placeholders back to their full text; `Tab` completes slash commands (single match completes, multiple matches complete the common prefix); `Ctrl+V` reads the system clipboard text (`readClipboardText`: `wl-paste` / `xclip` / `xsel` / `pbpaste` / PowerShell `Get-Clipboard`) and inserts it through the same paste path (multi-line text collapses into a placeholder), the Ctrl+V text fallback; a trailing `\` + Enter inserts a newline (multiline input); while running Esc/Ctrl+C call `runtime.abort()`
 - Paste: `runTui` enables bracketed paste (DECSET 2004, restored on exit), so the terminal wraps pasted text in `ESC[200~ … ESC[201~`; multi-line or >1000-char pastes collapse to a single placeholder atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]` (trailing newlines not counted) instead of auto-submitting; short single-line pastes insert inline; terminals without bracketed paste fall back to treating any data block containing a newline as a multi-line paste (no auto-submit), except a single-line block ending in `\r` which is fast typing + Enter (insert and submit); Ctrl+C during a paste cancels it
 
 ### 5.10.2 Headless Mode (`ui/print.ts`)
@@ -714,13 +745,13 @@ Merge rules: scalars are overridden; `providers.<name>` merges field by field (`
   "model": "deepseek-flash",
   "providers": {
     "deepseek": { "apiKeyEnv": "DEEPSEEK_API_KEY" },
-    "kimi":     { "apiKeyEnv": "MOONSHOT_API_KEY" },
-    "ollama":   { "model": "qwen3-coder:30b", "contextWindow": 32768, "streamUsage": false }
+    "kimi": { "apiKeyEnv": "MOONSHOT_API_KEY" },
+    "ollama": { "model": "qwen3-coder:30b", "contextWindow": 32768, "streamUsage": false }
   },
   "permissions": {
     "defaultMode": "default",
     "allow": ["Bash(git status:*)", "Bash(git diff:*)", "Bash(npm test:*)"],
-    "deny":  ["Bash(git push --force:*)"]
+    "deny": ["Bash(git push --force:*)"]
   },
   "hooks": {
     "PostToolUse": [
@@ -808,30 +839,30 @@ mogong/
 
 ## 5.13 Test Strategy (vitest)
 
-| Layer | What is tested | How |
-|---|---|---|
-| Unit | Permission rule parsing/matching, decision order, modes | Plain function assertions |
-| Unit | Settings layer merging, provider/model resolution, preset merging | Temp dirs + fake env |
-| Unit | SSE parsing (multi-line data, CRLF, comments, UTF-8 across chunks, no trailing blank line) | Constructed `ReadableStream` |
-| Unit | OpenAI-compatible adapter: request body mapping, fragmented tool_calls assembly, reasoning field, usage, invalid JSON, retries & error mapping | Fake `fetchFn` returning SSE streams |
-| Unit | Tools: Read/Write/Edit (uniqueness, read-before-edit, staleness), Glob/Grep, Bash (timeout, non-zero exit, output truncation) | Temp working directory |
-| Unit | Memory loading & `@import`, token estimation (Chinese/English), micro/full compact | Temp dirs + MockProvider |
-| Unit | SessionStore: append, replay, compact reset, per-directory isolation, listing | Temp `MOGONG_HOME` |
-| Integration | **MockProvider drives the full loop**: scripted tool_use → real tools write files → final text; event sequence, session JSONL, usage | AgentRuntime + auto-approving Approver |
-| Integration | Permission denial, hook blocking (exit 2), abort (interrupted results appended), `maxTurns`, compaction trigger | Same as above |
-| Integration | Subagent Task (explore read-only, returns report) | MockProvider script |
-| Integration | MCP client: fixture stdio server tools/list, tools/call, failure isolation | Child process |
-| Integration | Parallel read-only scheduling: multiple read-only tools in one message run concurrently, results back-filled in order; writes stay serial | Custom sleep tools + `runAgentLoop` |
-| Unit | Native adapters: Ollama `/api/chat` (NDJSON) and Gemini `generateContent` (SSE) request mapping and stream parsing | Fake `fetchFn` |
-| Integration | Built-in slash commands, custom commands, plugin commands, SessionStart/Stop hooks, Skills index, `/remember`, `/rewind` | Temp dirs + MockProvider |
-| Integration | MCP Streamable HTTP: session header, JSON and SSE responses, close DELETE, resources / prompts, failure isolation | Local HTTP server fixture |
-| Integration | MCP legacy SSE: endpoint handshake, tool / resource / prompt calls | Local HTTP server fixture (long-lived SSE) |
-| Integration | MCP OAuth: metadata discovery, dynamic registration, PKCE check, 401 refresh retry, persisted token reuse | Local mock OAuth + MCP server |
-| Integration | WebSearch: Tavily / Brave / custom endpoint requests and parsing, missing-key error | Fake `fetchFn` |
-| Integration | Plugin install: local dir / registry install, list, remove and path checks | Temp directories |
-| Integration | ACP server: initialize, session/new, session/prompt, approval handshake, tool_call updates, error codes | PassThrough streams + MockProvider |
-| Unit | i18n: locale resolution precedence, zh/en switching and parameter substitution | Plain function assertions |
-| Smoke | CLI `-p` with the mock provider (text/json/stream-json output, exit codes), `mcp` / `plugin` / `acp` subcommands, English help and config errors | Child process running dist/cli.js |
+| Layer       | What is tested                                                                                                                                   | How                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| Unit        | Permission rule parsing/matching, decision order, modes                                                                                          | Plain function assertions                  |
+| Unit        | Settings layer merging, provider/model resolution, preset merging                                                                                | Temp dirs + fake env                       |
+| Unit        | SSE parsing (multi-line data, CRLF, comments, UTF-8 across chunks, no trailing blank line)                                                       | Constructed `ReadableStream`               |
+| Unit        | OpenAI-compatible adapter: request body mapping, fragmented tool_calls assembly, reasoning field, usage, invalid JSON, retries & error mapping   | Fake `fetchFn` returning SSE streams       |
+| Unit        | Tools: Read/Write/Edit (uniqueness, read-before-edit, staleness), Glob/Grep, Bash (timeout, non-zero exit, output truncation)                    | Temp working directory                     |
+| Unit        | Memory loading & `@import`, token estimation (Chinese/English), micro/full compact                                                               | Temp dirs + MockProvider                   |
+| Unit        | SessionStore: append, replay, compact reset, per-directory isolation, listing                                                                    | Temp `MOGONG_HOME`                         |
+| Integration | **MockProvider drives the full loop**: scripted tool_use → real tools write files → final text; event sequence, session JSONL, usage             | AgentRuntime + auto-approving Approver     |
+| Integration | Permission denial, hook blocking (exit 2), abort (interrupted results appended), `maxTurns`, compaction trigger                                  | Same as above                              |
+| Integration | Subagent Task (explore read-only, returns report)                                                                                                | MockProvider script                        |
+| Integration | MCP client: fixture stdio server tools/list, tools/call, failure isolation                                                                       | Child process                              |
+| Integration | Parallel read-only scheduling: multiple read-only tools in one message run concurrently, results back-filled in order; writes stay serial        | Custom sleep tools + `runAgentLoop`        |
+| Unit        | Native adapters: Ollama `/api/chat` (NDJSON) and Gemini `generateContent` (SSE) request mapping and stream parsing                               | Fake `fetchFn`                             |
+| Integration | Built-in slash commands, custom commands, plugin commands, SessionStart/Stop hooks, Skills index, `/remember`, `/rewind`                         | Temp dirs + MockProvider                   |
+| Integration | MCP Streamable HTTP: session header, JSON and SSE responses, close DELETE, resources / prompts, failure isolation                                | Local HTTP server fixture                  |
+| Integration | MCP legacy SSE: endpoint handshake, tool / resource / prompt calls                                                                               | Local HTTP server fixture (long-lived SSE) |
+| Integration | MCP OAuth: metadata discovery, dynamic registration, PKCE check, 401 refresh retry, persisted token reuse                                        | Local mock OAuth + MCP server              |
+| Integration | WebSearch: Tavily / Brave / custom endpoint requests and parsing, missing-key error                                                              | Fake `fetchFn`                             |
+| Integration | Plugin install: local dir / registry install, list, remove and path checks                                                                       | Temp directories                           |
+| Integration | ACP server: initialize, session/new, session/prompt, approval handshake, tool_call updates, error codes                                          | PassThrough streams + MockProvider         |
+| Unit        | i18n: locale resolution precedence, zh/en switching and parameter substitution                                                                   | Plain function assertions                  |
+| Smoke       | CLI `-p` with the mock provider (text/json/stream-json output, exit codes), `mcp` / `plugin` / `acp` subcommands, English help and config errors | Child process running dist/cli.js          |
 
 Principle: no test touches the network or needs a real API key; `MOGONG_HOME` points to a temp directory for isolation.
 
