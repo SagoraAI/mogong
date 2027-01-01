@@ -412,6 +412,63 @@ describe('ACP 服务端（stdio JSON-RPC）', () => {
     expect(await h.end()).toBe(0);
   });
 
+  it('客户端声明 fs 读写能力时，Edit 通过 fs/read_text_file + fs/write_text_file 完成', async () => {
+    const { cwd, home } = writeMockProject(
+      tmpRoot,
+      [
+        {
+          toolUse: [
+            { name: 'Edit', input: { file_path: 'notes.txt', old_string: '第二行', new_string: '第二行（改）' } },
+          ],
+        },
+        { text: '改完了' },
+      ],
+      { permissions: { defaultMode: 'acceptEdits' } },
+    );
+    process.env.MOGONG_HOME = home;
+    const h = startHarness(cwd, home);
+
+    h.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } } },
+    });
+    await h.waitResponse(1);
+    h.send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd, mcpServers: [] } });
+    const sessionId: string = (await h.waitResponse(2)).result.sessionId;
+    h.send({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'session/prompt',
+      params: { sessionId, prompt: [{ type: 'text', text: '改一下 notes.txt' }] },
+    });
+
+    // Edit 先取回完整原文（不带 line/limit）
+    const read = await h.waitFor((m) => m.method === 'fs/read_text_file');
+    expect(read.params).toEqual({ sessionId, path: path.join(cwd, 'notes.txt') });
+    h.send({ jsonrpc: '2.0', id: read.id, result: { content: '第一行\n第二行\n第三行\n' } });
+
+    // 再整文件写回替换结果
+    const write = await h.waitFor((m) => m.method === 'fs/write_text_file');
+    expect(write.params).toEqual({
+      sessionId,
+      path: path.join(cwd, 'notes.txt'),
+      content: '第一行\n第二行（改）\n第三行\n',
+    });
+    h.send({ jsonrpc: '2.0', id: write.id, result: {} });
+
+    expect((await h.waitResponse(3)).result).toEqual({ stopReason: 'end_turn' });
+    const updates = h.messages.filter((m) => m.method === 'session/update').map((m) => m.params.update);
+    const finished = updates.find((u: any) => u.sessionUpdate === 'tool_call_update' && u.status === 'completed');
+    const text: string = finished.content[0].content.text;
+    expect(text).toContain('已编辑');
+    expect(text).toContain('替换 1 处');
+    // 客户端侧文件：服务端本地不落盘
+    expect(fs.existsSync(path.join(cwd, 'notes.txt'))).toBe(false);
+    expect(await h.end()).toBe(0);
+  });
+
   it('只声明 readTextFile 时 Read 走客户端，Write 仍在本地执行', async () => {
     const { cwd, home } = writeMockProject(tmpRoot, [
       { toolUse: [{ name: 'Write', input: { file_path: 'local-out.txt', content: 'written locally' } }] },

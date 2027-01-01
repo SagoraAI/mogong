@@ -14,7 +14,7 @@ import { McpManager } from '../mcp/manager.js';
 import { applyPluginSettings } from '../plugins/registry.js';
 import { listSessionFiles, SessionStore } from '../session/store.js';
 import type { Tool } from '../tools/types.js';
-import { type ClientFsBridge, createClientFsReadTool, createClientFsWriteTool } from './fs.js';
+import { type ClientFsBridge, createClientFsEditTool, createClientFsReadTool, createClientFsWriteTool } from './fs.js';
 import { type ClientTerminalBridge, createClientTerminalBashTool } from './terminal.js';
 
 const ACP_PROTOCOL_VERSION = 1;
@@ -97,7 +97,7 @@ export class AcpServer {
   private closed = false;
   /** initialize 时客户端声明的能力：terminal 为 true 时 Bash 走客户端终端 */
   private clientTerminal = false;
-  /** initialize 时客户端声明的 fs 能力：对应的 Read / Write 走 fs/* 客户端方法 */
+  /** initialize 时客户端声明的 fs 能力：对应的 Read / Write / Edit 走 fs/* 客户端方法 */
   private clientFs = { read: false, write: false };
   private readonly inflight = new Set<Promise<void>>();
 
@@ -359,7 +359,7 @@ export class AcpServer {
 
   /**
    * 本会话的工具覆盖项：按 initialize 里客户端声明的能力，
-   * 把 Bash（terminal）与 Read / Write（fs）换成走客户端协议的版本。
+   * 把 Bash（terminal）与 Read / Write / Edit（fs）换成走客户端协议的版本。
    */
   private clientToolOverrides(sessionId: string): Tool[] | undefined {
     const overrides: Tool[] = [];
@@ -370,6 +370,8 @@ export class AcpServer {
       const bridge = this.fsBridge();
       if (this.clientFs.read) overrides.push(createClientFsReadTool(bridge, sessionId));
       if (this.clientFs.write) overrides.push(createClientFsWriteTool(bridge, sessionId));
+      // Edit 需要先读后写（整文件读 → 替换 → 写回），两种能力都声明时才接管
+      if (this.clientFs.read && this.clientFs.write) overrides.push(createClientFsEditTool(bridge, sessionId));
     }
     return overrides.length > 0 ? overrides : undefined;
   }
