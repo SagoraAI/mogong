@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+Second release: a reworked TUI, background shell commands and tag-derived versions.
+
 ### Added
 
 - **Version comes from git tags**: `vX.Y.Z` tags (prereleases such as `v0.2.0-rc.1` allowed) are now the source of truth for the version. `npm run build` derives the runtime version from the tag and writes it to `dist/build-info.json` (commits between tags report `X.Y.Z-dev.<commits>.<sha>[.dirty]`; `VERSION` falls back to `package.json` when no build info exists), `npm run version:sync` writes `package.json` from the tag (or `--version X.Y.Z`), and `npm run version:check` — run by `prepublishOnly` — refuses to publish when `package.json` and the tag disagree or when HEAD has no `v*` tag
@@ -70,5 +74,6 @@ First public MVP: a vendor-neutral, protocol-first coding agent for the terminal
 - **Demo cast**: `npm run demo:cast` writes an asciinema v2 `.cast` file from a mock session (no recording tools required to produce it)
 - **Docs & tests**: `docs/providers.md` / `docs/providers.cn.md` provider compatibility guide; suite has 152 vitest cases in 19 files (parallel scheduling, native adapters, MCP HTTP/SSE/OAuth, WebSearch, plugin install, ACP, i18n, commands, stream-json)
 
-[Unreleased]: https://github.com/SagoraAI/mogong/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/SagoraAI/mogong/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/SagoraAI/mogong/releases/tag/v0.2.0
 [0.1.0]: https://github.com/SagoraAI/mogong/releases/tag/v0.1.0

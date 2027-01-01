@@ -82,7 +82,7 @@ TUI 内 /resume latest / /clear / /compact / /model kimi/kimi-k2-turbo-preview
 [ 审批框 ]          出现时替换输入框：工具名、摘要、原因、y/a/n 提示
 [ Tip 提示 ]        输入框上方一行轮换提示 `Tip: ...` / `提示：...`（每 15 秒轮换）
 [ 输入框 ]          光标编辑、退格、上下历史（Ctrl+R 历史搜索）、Shift+Tab 切换权限模式、Alt+P 模型选择、Ctrl+T 显隐待办、Ctrl+L 重绘、Ctrl+C 中断/清空/退出、Ctrl+D 退出
-[ 状态栏 ]          ✻ mogong v0.1.0 · deepseek/deepseek-flash · default ｜ ↑12.3k ↓1.2k · ctx 4% · ab12cd
+[ 状态栏 ]          ✻ mogong v0.2.0 · deepseek/deepseek-flash · default ｜ ↑12.3k ↓1.2k · ctx 4% · ab12cd
 [ 动态区 ]          进行中的流式文本（折叠模式下不显示流式思考文本）、运行中的工具（`● description · 4m 19s` + `  ⎿  $ command` 多行命令预览，超过 5 行或超宽时末行 `… (用时)`，下方 `     (ctrl+b to run in background)` 提示可按 Ctrl+B 转入后台）、实时运行状态行（`✽ 动词… (4m 19s · ↓ 86.1k tokens · 思考 Ns)`，star 帧动画 `/ · ✢ ✳ ✶ ✻ ✽`）、spinner（esc 中断）
 [ 转录视口 ]        应用内可滚动的历史区：用户消息、助手正文、回合活动行、后台命令完成通知、待办、系统通知；默认以折叠式会话显示（同回合已完成的工具调用与思考合并成一行活动行，运行中的工具实时显示在活动行下方）；左键单击转录区任意位置或 Ctrl+O 展开为明细（每条工具调用/思考，含中间过程正文）；明细形态下点击可展开条目可单独展开/收起，点击其他位置或再按 Ctrl+O 回到折叠形态；PgUp/PgDn、滚轮、Ctrl+Home/Ctrl+End 滚动；上滚时输入框上方显示「回到底部 · Ctrl+End」提示（含新消息数）
 ```
