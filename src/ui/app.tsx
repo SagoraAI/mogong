@@ -1,4 +1,4 @@
-import { Box, render, Text, useApp, useInput, useStdout } from 'ink';
+import { Box, render, useApp, useInput, useStdout } from 'ink';
 import { useEffect, useRef, useState } from 'react';
 import { estimateTextTokens } from '../agent/context.js';
 import type { AgentEvent } from '../agent/loop.js';
@@ -11,14 +11,18 @@ import { formatModelLabel } from '../core/model-label.js';
 import { VERSION } from '../core/version.js';
 import { t } from '../i18n.js';
 import type { ApprovalResponse } from '../permissions/engine.js';
-import { copyToClipboard } from '../utils/clipboard.js';
+import type { BackgroundTaskSnapshot } from '../tasks/background.js';
+import { TranscriptViewport } from './components/transcript/index.js';
 import {
   ApprovalPrompt,
   type ApprovalState,
   approvalRows,
+  buildDisplayItems,
+  cleanToolOutput,
+  clickTogglesExpansion,
+  completionVerbFor,
   EMPTY_LIVE,
   InputBox,
-  ItemView,
   itemPlainLines,
   itemRows,
   JumpToBottomHint,
@@ -31,20 +35,23 @@ import {
   pickerRows,
   RUNNING_STATUS_ROWS,
   RunningStatus,
-  resultPreview,
   type SlashCommandHint,
   StatusBar,
   statusRows,
+  TIP_COUNT,
+  TIP_ROWS,
+  TipLine,
   type TranscriptItem,
 } from './components.js';
 import {
-  computeScrollLayout,
-  parseSgrMouse,
-  type SgrMouseEvent,
-  visibleItemRange,
-  WHEEL_SCROLL_LINES,
-} from './scroll.js';
-import { type Selection, type SelectionPos, selectionIsEmpty, selectionSegments, selectionText } from './selection.js';
+  useCopyOnSelect,
+  useExpansionState,
+  useKeybindings,
+  useTextSelection,
+  useTranscriptViewport,
+} from './hooks/index.js';
+import { parseSgrMouse, type SgrMouseEvent, WHEEL_SCROLL_LINES } from './ink/scrollBox.js';
+import type { SelectionPos } from './ink/selection.js';
 
 export interface AppProps {
   runtime: AgentRuntime;
@@ -86,7 +93,19 @@ function extractBashInfo(name: string, input: unknown): { description?: string; 
   return { description, command };
 }
 
-/** banner 第二行的计费/来源标签（对应 Claude Code 的 "API Usage Billing"） */
+/** 后台命令完成通知发给模型的提示词（同时作为会话历史里的用户消息，TUI 不显示为 ❯ 用户消息） */
+function backgroundNotificationPrompt(task: BackgroundTaskSnapshot): string {
+  const status =
+    task.status === 'completed'
+      ? `completed (exit code ${task.exitCode ?? 0})`
+      : task.exitCode === null
+        ? 'failed'
+        : `failed with exit code ${task.exitCode}`;
+  const tail = task.output.trim().slice(-4000);
+  return `[Background command "${task.description}" ${status}]\nCommand: ${task.command}\n${tail ? `Output:\n${tail}` : 'Output: (no output)'}`;
+}
+
+/** banner 第二行的计费/来源标签 */
 function billingLabel(runtime: AgentRuntime): string {
   const type = runtime.profile.type;
   if (type === 'mock') return 'Mock';
@@ -118,16 +137,17 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     }
     return banner;
   });
-  const [follow, setFollow] = useState(true);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [newSinceScroll, setNewSinceScroll] = useState(0);
-  const [selection, setSelection] = useState<Selection | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  // Ctrl+T 显示/隐藏待办
+  const [showTodos, setShowTodos] = useState(true);
+  // Ctrl+L 重绘：改变输出串以强制 Ink 重画整帧
+  const [redrawNonce, setRedrawNonce] = useState(0);
   const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
   const [approval, setApproval] = useState<ApprovalState | null>(null);
   const [picker, setPicker] = useState<ModelPickerState | null>(null);
   const [busy, setBusy] = useState(false);
   const [spinnerFrame, setSpinnerFrame] = useState(0);
+  const [tipIndex, setTipIndex] = useState(0);
   const [stats, setStats] = useState<StatsState>(() => readStats(runtime));
   const [termSize, setTermSize] = useState(() => ({
     columns: stdout.columns ?? 80,
@@ -140,14 +160,20 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   );
 
   const busyRef = useRef(false);
+  const pendingBackgroundRef = useRef<BackgroundTaskSnapshot[]>([]);
+  const turnSeqRef = useRef(0);
+  const turnDoneReasonRef = useRef<string | null>(null);
   const liveRef = useRef<LiveState>(EMPTY_LIVE);
   const runningToolsRef = useRef(
-    new Map<string, { name: string; summary: string; description?: string; command?: string }>(),
+    new Map<string, { name: string; summary: string; description?: string; command?: string; startedAt?: number }>(),
   );
   // 运行中实时状态的计时/计数（回合开始时间、思考阶段起止、已统计的 output tokens、当前消息的流式文本）
   const turnStartRef = useRef<number | null>(null);
   const thinkingStartRef = useRef<number | null>(null);
   const thinkingEndRef = useRef<number | null>(null);
+  // 每次思考阶段计时（附到 assistant 条目上供回合摘要统计）
+  const phaseStartRef = useRef<number | null>(null);
+  const pendingThinkingMsRef = useRef(0);
   const turnTokensRef = useRef(0);
   const liveDeltaRef = useRef('');
   const approvalResolveRef = useRef<((resp: ApprovalResponse) => void) | null>(null);
@@ -159,24 +185,39 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   // 流式增量按 40ms 合并刷新，避免每个 token 都触发一次 React 重绘
   const pendingDeltasRef = useRef<{ text: string; thinking: string }>({ text: '', thinking: '' });
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrolledUpRef = useRef(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const plainLineCacheRef = useRef<{ columns: number; lines: Map<number, string[]> }>({
     columns: 0,
     lines: new Map(),
   });
+  const { kb, resolveContexts } = useKeybindings();
 
   // ---- 转录视口与滚动状态（应用内滚动，贴底时自动跟随最新输出）----
   const { columns, rows: termRows } = termSize;
+  const expansion = useExpansionState({
+    onInvalidate: (id) => {
+      if (id === undefined) {
+        itemRowCacheRef.current.rows.clear();
+        plainLineCacheRef.current.lines.clear();
+      } else {
+        itemRowCacheRef.current.rows.delete(id);
+        plainLineCacheRef.current.lines.delete(id);
+      }
+    },
+  });
+  const { expandAll, isExpanded } = expansion;
   const rowCache = itemRowCacheRef.current;
   if (rowCache.columns !== columns) {
     rowCache.columns = columns;
     rowCache.rows.clear();
   }
-  const itemRowsList: number[] = items.map((item) => {
+  // 折叠式会话显示：默认把连续工具调用/思考合并成一行回合摘要，Ctrl+O 展开为明细
+  const visibleBaseItems = showTodos ? items : items.filter((item) => item.kind !== 'todos');
+  const displayItems = buildDisplayItems(visibleBaseItems, expandAll, busy);
+  const itemRowsList: number[] = displayItems.map((item) => {
     let rowCount = rowCache.rows.get(item.id);
     if (rowCount === undefined) {
-      rowCount = itemRows(item, columns);
+      rowCount = itemRows(item, columns, isExpanded(item.id));
       rowCache.rows.set(item.id, rowCount);
     }
     return rowCount;
@@ -187,29 +228,52 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     itemStarts.push(totalTranscriptRows);
     totalTranscriptRows += itemRowsList[i]!;
   }
-  const runningElapsedMs = busy && turnStartRef.current !== null ? Math.max(0, Date.now() - turnStartRef.current) : 0;
+  const nowMs = Date.now();
+  const runningElapsedMs = busy && turnStartRef.current !== null ? Math.max(0, nowMs - turnStartRef.current) : 0;
   const runningOutputTokens = busy ? turnTokensRef.current + estimateTextTokens(liveDeltaRef.current) : 0;
   const runningThoughtMs =
     busy && thinkingStartRef.current !== null && thinkingEndRef.current !== null
       ? thinkingEndRef.current - thinkingStartRef.current
       : null;
   const contentBelowBase =
-    liveRows(live, spinnerFrame, columns) +
+    liveRows(live, spinnerFrame, columns, nowMs, expandAll) +
     (busy ? RUNNING_STATUS_ROWS : 0) +
+    (!approval && !picker ? TIP_ROWS : 0) +
     (approval ? approvalRows(approval, columns) : pickerRows(picker, columns) + 1 + inputRowCount) +
     statusRows({ ...stats, busy, spinnerFrame }, columns);
-  const layout = computeScrollLayout({
+  const scroll = useTranscriptViewport({
     termRows,
     contentBelowRows: contentBelowBase,
     totalRows: totalTranscriptRows,
-    follow,
-    scrollTop,
+    itemRowsList,
   });
-  scrolledUpRef.current = !layout.effectiveFollow;
-  const range = visibleItemRange(itemRowsList, layout.effectiveScrollTop, layout.viewportRows);
-  const visibleItems = items.slice(range.first, range.last);
+  const { layout, range, newSinceScroll, jumpToBottom, scrollByRows, scrollToTop } = scroll;
+  const visibleItems = displayItems.slice(range.first, range.last);
   // 提示行紧跟在视口下方，换算成屏幕行号（1-based）用于判断点击位置
   const hintScreenRow = termRows - (layout.viewportRows + layout.hintRows + contentBelowBase) + layout.viewportRows;
+
+  // 展开条目会让内容变高：若此时正贴底跟随，展开的部分会被滚到视口上方看不到。
+  // 因此展开时把视口顶部固定在原位置（退出跟随，显示“回到底部”提示），让内容在点击处向下展开。
+  const anchorAfterExpand = (nextExpanded: boolean): void => {
+    if (nextExpanded && layout.effectiveFollow) scroll.anchorAtCurrent();
+  };
+  const toggleExpanded = (id: number): void => {
+    const next = expansion.toggleExpanded(id);
+    anchorAfterExpand(next);
+  };
+  const toggleExpandAll = (): void => {
+    expansion.toggleExpandAll();
+  };
+  // Ctrl+E（transcript 视图）：在全部展开与折叠预览之间切换，清空单条覆盖与缓存
+  const toggleTranscriptShowAll = (): void => {
+    expansion.toggleTranscriptShowAll();
+  };
+  // Ctrl+L：清屏并强制整帧重绘
+  const performRedraw = (): void => {
+    if (hasAnySelection()) clearSelection();
+    stdout.write('\x1b[2J\x1b[3J\x1b[H');
+    setRedrawNonce((n) => n + 1);
+  };
 
   // ---- 终端尺寸（窗口缩放时重算底部分隔高度）----
   useEffect(() => {
@@ -223,9 +287,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   }, [stdout]);
 
   const pushItem = (item: TranscriptItem): void => {
-    if (scrolledUpRef.current && (item.kind === 'user' || item.kind === 'assistant')) {
-      setNewSinceScroll((n) => n + 1);
-    }
+    scroll.noteNewItem(item);
     setItems((prev) => [...prev, item]);
   };
 
@@ -233,47 +295,21 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     setStats(readStats(runtime));
   };
 
-  // ---- 滚动操作（滚轮 / PgUp/PgDn / Ctrl+Home/Ctrl+End / 点击回底提示）----
-  const jumpToBottom = (): void => {
-    scrolledUpRef.current = false;
-    setFollow(true);
-    setScrollTop(layout.bottomTop);
-    setNewSinceScroll(0);
-  };
-
-  const scrollByRows = (delta: number): void => {
-    const base = layout.effectiveFollow ? layout.bottomTop : layout.effectiveScrollTop;
-    const next = Math.max(0, Math.min(layout.bottomTop, base + delta));
-    if (next >= layout.bottomTop) jumpToBottom();
-    else {
-      setFollow(false);
-      setScrollTop(next);
-    }
-  };
-
-  const scrollToTop = (): void => {
-    if (layout.bottomTop <= 0) {
-      jumpToBottom();
-      return;
-    }
-    setFollow(false);
-    setScrollTop(0);
-  };
-
   // ---- 文本选择与复制 ----
+  const itemIndexAtRow = (row: number): number => {
+    for (let i = 0; i < displayItems.length; i++) {
+      const start = itemStarts[i]!;
+      if (row >= start && row < start + itemRowsList[i]!) return i;
+    }
+    return -1;
+  };
+
   // 转录纯文本（用于选区高亮与复制）：按需用 ItemView 渲染取纯文本并缓存
   const transcriptLineAt = (row: number): string | undefined => {
     if (row < 0 || row >= totalTranscriptRows) return undefined;
-    let idx = -1;
-    for (let i = 0; i < items.length; i++) {
-      const start = itemStarts[i]!;
-      if (row >= start && row < start + itemRowsList[i]!) {
-        idx = i;
-        break;
-      }
-    }
+    const idx = itemIndexAtRow(row);
     if (idx === -1) return undefined;
-    const item = items[idx]!;
+    const item = displayItems[idx]!;
     const cache = plainLineCacheRef.current;
     if (cache.columns !== columns) {
       cache.columns = columns;
@@ -281,7 +317,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     }
     let lines = cache.lines.get(item.id);
     if (!lines) {
-      lines = itemPlainLines(item, columns);
+      lines = itemPlainLines(item, columns, isExpanded(item.id));
       cache.lines.set(item.id, lines);
     }
     return lines[row - itemStarts[idx]!];
@@ -303,58 +339,64 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     [],
   );
 
-  const copySelection = (sel: Selection): void => {
-    const text = selectionText(sel, transcriptLineAt);
-    if (!text) return;
-    const chars = Array.from(text).length;
-    try {
-      const res = copyToClipboard(text);
-      flashNotice(
-        res.method === 'tmux-buffer' ? t('tui.copyTmuxHint', { n: chars }) : t('tui.copiedChars', { n: chars }),
-      );
-    } catch (err) {
-      flashNotice(t('tui.copyFailed', { error: errorMessage(err) }));
+  const {
+    clearSelection,
+    copySelection,
+    copySelectionNoClear,
+    hasAnySelection,
+    selectionActive,
+    segmentsFor,
+    operations,
+    handleMouse: handleMouseSelection,
+  } = useTextSelection({
+    lineAt: transcriptLineAt,
+    onCopied: (chars, method) =>
+      flashNotice(method === 'tmux-buffer' ? t('tui.copyTmuxHint', { n: chars }) : t('tui.copiedChars', { n: chars })),
+    onCopyFailed: (err) => flashNotice(t('tui.copyFailed', { error: errorMessage(err) })),
+  });
+  useCopyOnSelect(operations, true);
+
+  const handleSelectionClick = (pos: SelectionPos, empty: boolean): boolean => {
+    // 折叠形态：左键单击转录区任意位置切换到明细形态（点击展开交互）
+    if (!expandAll) {
+      clearSelection();
+      toggleExpandAll();
+      return true;
     }
+    // 明细形态：点击可展开的工具结果/思考文本单独展开或收起；点击其他位置回到折叠形态
+    const idx = itemIndexAtRow(pos.row);
+    if (idx !== -1) {
+      const item = displayItems[idx]!;
+      const localRow = pos.row - itemStarts[idx]!;
+      if (item.kind !== 'summary' && clickTogglesExpansion(item, localRow, columns, isExpanded(item.id))) {
+        clearSelection();
+        toggleExpanded(item.id);
+        return true;
+      }
+      clearSelection();
+      toggleExpandAll();
+      return true;
+    }
+    if (empty) {
+      clearSelection();
+      return true;
+    }
+    return false;
   };
 
-  // 鼠标：视口内按下开始选区、拖动扩展、松开复制；点击视口外或 Esc 清除选区
+  // 鼠标：视口内左键按下开始选区、拖动扩展、松开复制；点击视口外或回底提示行单独处理
   const handleMouse = (mouse: SgrMouseEvent): void => {
-    if (layout.viewportRows <= 0) return;
-    const frameHeight = layout.viewportRows + layout.hintRows + contentBelowBase;
-    const viewportTop = termRows - frameHeight; // 视口首行对应的屏幕行号（1-based）
-    const viewportBottom = viewportTop + layout.viewportRows - 1;
-    const inViewport = mouse.y >= viewportTop && mouse.y <= viewportBottom && mouse.x >= 1 && mouse.x <= columns;
-    const cellAt = (m: SgrMouseEvent): SelectionPos => {
-      const row = Math.max(
-        layout.effectiveScrollTop,
-        Math.min(layout.effectiveScrollTop + layout.viewportRows - 1, layout.effectiveScrollTop + (m.y - viewportTop)),
-      );
-      const col = Math.max(0, Math.min(columns - 1, m.x - 1));
-      return { row, col };
-    };
-    if (mouse.leftPress) {
-      if (inViewport) {
-        const cell = cellAt(mouse);
-        setSelection({ anchor: cell, focus: cell });
-        return;
-      }
-      if (selection) setSelection(null);
-      if (layout.hintRows > 0 && mouse.y === hintScreenRow) jumpToBottom();
-      return;
-    }
-    if (mouse.leftDrag) {
-      if (!selection) return;
-      setSelection({ anchor: selection.anchor, focus: cellAt(mouse) });
-      return;
-    }
-    if (mouse.leftRelease) {
-      if (!selection) return;
-      if (selectionIsEmpty(selection)) {
-        setSelection(null);
-        return;
-      }
-      copySelection(selection);
-    }
+    handleMouseSelection(mouse, {
+      termRows,
+      contentBelowRows: contentBelowBase,
+      viewportRows: layout.viewportRows,
+      hintRows: layout.hintRows,
+      effectiveScrollTop: layout.effectiveScrollTop,
+      columns,
+      hintScreenRow,
+      onHintClick: jumpToBottom,
+      onClick: handleSelectionClick,
+    });
   };
 
   useInput((input, key) => {
@@ -365,24 +407,83 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
       else handleMouse(mouse);
       return;
     }
-    if (key.escape && selection) {
-      setSelection(null);
+    if (key.escape && hasAnySelection()) {
+      clearSelection();
       return;
     }
+    const interactive = !approval && !picker;
+    const contexts = resolveContexts({ interactive, transcript: expandAll });
+    const resolved = kb.resolve(input, key, contexts);
+    const action = resolved.type === 'match' ? resolved.action : undefined;
     const page = Math.max(1, layout.viewportRows - 1);
-    if (key.pageUp) {
-      scrollByRows(-page);
-      return;
+    if (action) {
+      switch (action) {
+        case 'app:redraw':
+          performRedraw();
+          return;
+        case 'app:toggleTodos':
+          if (interactive) {
+            if (hasAnySelection()) clearSelection();
+            setShowTodos((v) => !v);
+          }
+          return;
+        case 'app:toggleTranscript':
+          if (interactive) {
+            if (hasAnySelection()) clearSelection();
+            toggleExpandAll();
+          }
+          return;
+        case 'task:background':
+          if (interactive) {
+            if (hasAnySelection()) clearSelection();
+            runtime.moveForegroundBashToBackground();
+          }
+          return;
+        case 'selection:copy': {
+          copySelection();
+          return;
+        }
+        case 'chat:cycleMode':
+          if (interactive && !busy) {
+            if (hasAnySelection()) clearSelection();
+            const next = runtime.cyclePermissionMode();
+            refreshStats();
+            flashNotice(t('tui.modeSwitched', { mode: next }));
+          }
+          return;
+        case 'chat:modelPicker':
+          if (interactive && !busy) {
+            if (hasAnySelection()) clearSelection();
+            openModelPicker();
+          }
+          return;
+        case 'scroll:pageUp':
+          scrollByRows(-page);
+          return;
+        case 'scroll:pageDown':
+          scrollByRows(page);
+          return;
+        case 'scroll:top':
+          scrollToTop();
+          return;
+        case 'scroll:bottom':
+          jumpToBottom();
+          return;
+        case 'transcript:toggleShowAll':
+          if (interactive && expandAll) {
+            if (hasAnySelection()) clearSelection();
+            toggleTranscriptShowAll();
+          }
+          return;
+        case 'transcript:exit':
+          // Esc/q 退出 transcript 视图由 InputBox 统一处理（避免与选区清除/输入冲突）
+          return;
+        default:
+          break;
+      }
     }
-    if (key.pageDown) {
-      scrollByRows(page);
-      return;
-    }
-    if (key.ctrl && key.home) {
-      scrollToTop();
-      return;
-    }
-    if (key.ctrl && key.end) jumpToBottom();
+    // 开始输入 / 粘贴等其他按键时清除选区；Ctrl+C 由 InputBox 处理（有选区时复制）
+    if (hasAnySelection() && !(key.ctrl && input === 'c')) clearSelection();
   });
 
   const setLiveState = (updater: (prev: LiveState) => LiveState): void => {
@@ -546,34 +647,39 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     return () => clearInterval(timer);
   }, [busy]);
 
+  // ---- Tip 提示轮换（每 15 秒换一条）----
+  useEffect(() => {
+    const timer = setInterval(() => setTipIndex((i) => (i + 1) % TIP_COUNT), 15000);
+    return () => clearInterval(timer);
+  }, []);
+
   // ---- 清屏（/clear、/resume）----
   const clearTranscript = (): void => {
     itemRowCacheRef.current.rows.clear();
     plainLineCacheRef.current.lines.clear();
-    scrolledUpRef.current = false;
-    setSelection(null);
-    setFollow(true);
-    setScrollTop(0);
-    setNewSinceScroll(0);
+    clearSelection();
+    expansion.reset();
+    scroll.reset();
     setItems([]);
   };
 
   // ---- 运行一次 Agent 回合 ----
-  const runAgentTurn = async (text: string): Promise<void> => {
+  const runAgentTurn = async (text: string, opts?: { hiddenUser?: boolean }): Promise<void> => {
     busyRef.current = true;
     setBusy(true);
     // 发送消息时回到最新输出并恢复跟随
-    scrolledUpRef.current = false;
-    setFollow(true);
-    setScrollTop(0);
-    setNewSinceScroll(0);
-    pushItem({ id: nextId(), kind: 'user', text });
+    scroll.reset();
+    if (!opts?.hiddenUser) pushItem({ id: nextId(), kind: 'user', text });
     liveRef.current = EMPTY_LIVE;
     setLive(EMPTY_LIVE);
     runningToolsRef.current.clear();
     turnStartRef.current = Date.now();
+    turnDoneReasonRef.current = null;
+    turnSeqRef.current += 1;
     thinkingStartRef.current = null;
     thinkingEndRef.current = null;
+    phaseStartRef.current = null;
+    pendingThinkingMsRef.current = 0;
     turnTokensRef.current = 0;
     liveDeltaRef.current = '';
 
@@ -591,6 +697,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
           if (thinkingStartRef.current === null && thinkingEndRef.current === null) {
             thinkingStartRef.current = Date.now();
           }
+          if (phaseStartRef.current === null) phaseStartRef.current = Date.now();
           liveDeltaRef.current += ev.text;
           pendingDeltasRef.current.thinking += ev.text;
           scheduleLiveFlush();
@@ -601,6 +708,12 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
           if (thinkingStartRef.current !== null && thinkingEndRef.current === null) {
             thinkingEndRef.current = Date.now();
           }
+          let thinkingMs = pendingThinkingMsRef.current;
+          if (phaseStartRef.current !== null) {
+            thinkingMs += Math.max(0, Date.now() - phaseStartRef.current);
+            phaseStartRef.current = null;
+          }
+          pendingThinkingMsRef.current = 0;
           turnTokensRef.current += ev.usage.outputTokens;
           liveDeltaRef.current = '';
           // message 事件里的内容才是完整的：丢弃尚未刷新的增量缓冲
@@ -617,16 +730,26 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
               kind: 'assistant',
               text: textContent,
               thinking: think.trim() ? think : undefined,
+              thinkingMs: think.trim() ? Math.max(1, thinkingMs) : undefined,
             });
           }
           refreshStats();
           break;
         }
         case 'tool_start': {
-          const info = { name: ev.name, summary: ev.summary, ...extractBashInfo(ev.name, ev.input) };
+          const info = {
+            name: ev.name,
+            summary: ev.summary,
+            startedAt: Date.now(),
+            ...extractBashInfo(ev.name, ev.input),
+          };
           runningToolsRef.current.set(ev.id, info);
           if (thinkingStartRef.current !== null && thinkingEndRef.current === null) {
             thinkingEndRef.current = Date.now();
+          }
+          if (phaseStartRef.current !== null) {
+            pendingThinkingMsRef.current += Math.max(0, Date.now() - phaseStartRef.current);
+            phaseStartRef.current = null;
           }
           setLiveState((prev) => ({ ...prev, tool: info }));
           break;
@@ -644,7 +767,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
             description: running?.description,
             command: running?.command,
             status: ev.denied ? 'denied' : ev.result.isError ? 'error' : 'done',
-            preview: resultPreview(ev.result.content),
+            output: ev.result.display ?? cleanToolOutput(ev.name, ev.result.content),
             durationMs: ev.durationMs,
           });
           break;
@@ -663,9 +786,11 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         case 'notice':
           pushItem({ id: nextId(), kind: 'system', level: ev.level, text: ev.text });
           break;
+        case 'done':
+          turnDoneReasonRef.current = ev.reason;
+          break;
         case 'permission_request':
         case 'turn_start':
-        case 'done':
           break;
       }
     };
@@ -690,6 +815,21 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
       if (thinkingStartRef.current !== null && thinkingEndRef.current === null) {
         thinkingEndRef.current = Date.now();
       }
+      phaseStartRef.current = null;
+      pendingThinkingMsRef.current = 0;
+      // 回合正常完成：追加完成行 `✻ Cogitated for 5m 50s · done 7:41`
+      const doneReason = turnDoneReasonRef.current;
+      const startedAt = turnStartRef.current;
+      if (startedAt !== null && (doneReason === 'completed' || doneReason === 'max_turns')) {
+        const endedAt = Date.now();
+        pushItem({
+          id: nextId(),
+          kind: 'completion',
+          verb: completionVerbFor(`${runtime.sessionId}:${turnSeqRef.current}`),
+          durationMs: Math.max(0, endedAt - startedAt),
+          doneAt: endedAt,
+        });
+      }
       turnStartRef.current = null;
       if (approvalResolveRef.current) {
         const resolve = approvalResolveRef.current;
@@ -698,8 +838,35 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         resolve({ approved: false, reason: t('tui.runEnded') });
       }
       refreshStats();
+      // 处理本轮运行期间完成的后台命令通知（空闲后自动继续对话）
+      const queued = pendingBackgroundRef.current.shift();
+      if (queued) {
+        setTimeout(() => {
+          if (!busyRef.current) void runAgentTurn(backgroundNotificationPrompt(queued), { hiddenUser: true });
+        }, 0);
+      }
     }
   };
+
+  // ---- 后台命令完成通知：显示通知行，并在空闲时自动开启下一轮把结果交给模型 ----
+  useEffect(() => {
+    return runtime.backgroundTasks.subscribe((task) => {
+      if (task.status === 'running') return;
+      pushItem({
+        id: nextId(),
+        kind: 'background',
+        description: task.description,
+        status: task.status,
+        exitCode: task.exitCode,
+      });
+      if (busyRef.current) {
+        pendingBackgroundRef.current.push(task);
+      } else {
+        void runAgentTurn(backgroundNotificationPrompt(task), { hiddenUser: true });
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runtime]);
 
   // ---- 处理输入（slash 命令或普通消息） ----
   const processInput = async (raw: string): Promise<void> => {
@@ -764,28 +931,20 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const selectionOverlay = selection
-    ? selectionSegments(selection, transcriptLineAt, layout.effectiveScrollTop, layout.viewportRows, columns)
-    : [];
+  const selectionOverlay = segmentsFor(layout.effectiveScrollTop, layout.viewportRows, columns);
 
   return (
     <Box flexDirection="column">
-      {layout.viewportRows > 0 ? (
-        <Box height={layout.viewportRows} width={columns} overflow="hidden" flexDirection="column" flexShrink={0}>
-          <Box flexDirection="column" flexShrink={0} marginTop={-range.innerOffset}>
-            {visibleItems.map((item) => (
-              <ItemView key={item.id} item={item} />
-            ))}
-          </Box>
-          {selectionOverlay.map((seg) => (
-            <Box key={`sel-${seg.row}-${seg.col}`} position="absolute" marginTop={seg.row} marginLeft={seg.col}>
-              <Text inverse>{seg.text}</Text>
-            </Box>
-          ))}
-        </Box>
-      ) : null}
+      <TranscriptViewport
+        viewportRows={layout.viewportRows}
+        columns={columns}
+        innerOffset={range.innerOffset}
+        visibleItems={visibleItems}
+        isExpanded={isExpanded}
+        selectionOverlay={selectionOverlay}
+      />
       {layout.hintRows > 0 ? <JumpToBottomHint columns={columns} newCount={newSinceScroll} /> : null}
-      <LiveView live={live} />
+      <LiveView live={live} columns={columns} now={nowMs} showThinking={expandAll} />
       {busy ? (
         <RunningStatus
           columns={columns}
@@ -795,6 +954,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
           thoughtMs={runningThoughtMs}
         />
       ) : null}
+      {!approval && !picker ? <TipLine columns={columns} index={tipIndex} /> : null}
       {approval ? (
         <ApprovalPrompt state={approval} />
       ) : (
@@ -814,6 +974,18 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
               columns={columns}
               onRowsChange={setInputRowCount}
               commands={commands}
+              onCopySelection={() => copySelection().length > 0}
+              onRightClick={() => copySelectionNoClear().length > 0}
+              onNotice={flashNotice}
+              transcriptMode={expandAll}
+              selectionActive={selectionActive}
+              onExitTranscript={() => {
+                if (hasAnySelection()) {
+                  clearSelection();
+                  return;
+                }
+                if (expandAll) toggleExpandAll();
+              }}
             />
           </Box>
         </>
@@ -830,6 +1002,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         busy={busy}
         spinnerFrame={spinnerFrame}
         notice={statusNotice}
+        redrawNonce={redrawNonce}
       />
     </Box>
   );

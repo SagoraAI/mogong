@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   cellSlice,
+  clearSelection,
+  createSelectionState,
+  finishSelection,
+  getSelectedText,
+  hasSelection,
+  isCellSelected,
   normalizeSelection,
+  selectionBounds,
   selectionIsEmpty,
   selectionSegments,
   selectionText,
+  startSelection,
   stripAnsi,
+  updateSelection,
 } from '../src/ui/selection.js';
 
 describe('文本选区与复制', () => {
@@ -62,6 +71,51 @@ describe('文本选区与复制', () => {
     // 同一行局部（含中文宽字符："中" 位于列 6-7，"文" 位于列 8-9）
     const zh = { anchor: { row: 2, col: 6 }, focus: { row: 2, col: 8 } };
     expect(selectionText(zh, (r) => lines[r])).toBe('中文');
+  });
+
+  it('选区状态机：press/drag/release、单击不产生选区、bounds/单元格判断/取文本', () => {
+    const state = createSelectionState();
+    expect(hasSelection(state)).toBe(false);
+    expect(selectionBounds(state)).toBeNull();
+    expect(getSelectedText(state, (r) => lines[r])).toBe('');
+
+    // 按下但不拖动（同一单元格的第一次移动被忽略）→ 松开后没有选区
+    startSelection(state, 2, 1);
+    expect(state).toMatchObject({ anchor: { row: 1, col: 2 }, focus: null, isDragging: true });
+    updateSelection(state, 2, 1);
+    expect(state.focus).toBeNull();
+    finishSelection(state);
+    expect(hasSelection(state)).toBe(false);
+    expect(getSelectedText(state, (r) => lines[r])).toBe('');
+    clearSelection(state);
+
+    // 真实拖选：正向与反向
+    startSelection(state, 6, 0);
+    expect(state.isDragging).toBe(true);
+    updateSelection(state, 4, 2);
+    finishSelection(state);
+    expect(hasSelection(state)).toBe(true);
+    expect(state.isDragging).toBe(false);
+    expect(selectionBounds(state)).toEqual({
+      start: { row: 0, col: 6 },
+      end: { row: 2, col: 4 },
+    });
+    expect(isCellSelected(state, 6, 0)).toBe(true);
+    expect(isCellSelected(state, 5, 0)).toBe(false);
+    expect(isCellSelected(state, 4, 2)).toBe(true);
+    expect(isCellSelected(state, 5, 2)).toBe(false);
+    expect(getSelectedText(state, (r) => lines[r])).toBe('world\nsecond line\nthird');
+
+    // 反向拖选 bounds 归一化，文本一致
+    startSelection(state, 4, 2);
+    updateSelection(state, 6, 0);
+    finishSelection(state);
+    expect(selectionBounds(state)?.start).toEqual({ row: 0, col: 6 });
+    expect(getSelectedText(state, (r) => lines[r])).toBe('world\nsecond line\nthird');
+
+    clearSelection(state);
+    expect(hasSelection(state)).toBe(false);
+    expect(state).toMatchObject({ anchor: null, focus: null, isDragging: false });
   });
 
   it('selectionSegments 只产出可见窗口内、相对视口顶部的片段', () => {
