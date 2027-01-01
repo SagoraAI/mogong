@@ -13,6 +13,8 @@ import { VERSION } from '../core/version.js';
 import { McpManager } from '../mcp/manager.js';
 import { applyPluginSettings } from '../plugins/registry.js';
 import { listSessionFiles, SessionStore } from '../session/store.js';
+import type { Tool } from '../tools/types.js';
+import { type ClientFsBridge, createClientFsReadTool, createClientFsWriteTool } from './fs.js';
 import { type ClientTerminalBridge, createClientTerminalBashTool } from './terminal.js';
 
 const ACP_PROTOCOL_VERSION = 1;
@@ -95,6 +97,8 @@ export class AcpServer {
   private closed = false;
   /** initialize 时客户端声明的能力：terminal 为 true 时 Bash 走客户端终端 */
   private clientTerminal = false;
+  /** initialize 时客户端声明的 fs 能力：对应的 Read / Write 走 fs/* 客户端方法 */
+  private clientFs = { read: false, write: false };
   private readonly inflight = new Set<Promise<void>>();
 
   constructor(opts: AcpServerOptions = {}) {
@@ -236,8 +240,13 @@ export class AcpServer {
 
   private async handleRequest(method: string, params: any): Promise<unknown> {
     switch (method) {
-      case 'initialize':
-        this.clientTerminal = params?.clientCapabilities?.terminal === true;
+      case 'initialize': {
+        const capabilities = params?.clientCapabilities;
+        this.clientTerminal = capabilities?.terminal === true;
+        this.clientFs = {
+          read: capabilities?.fs?.readTextFile === true,
+          write: capabilities?.fs?.writeTextFile === true,
+        };
         return {
           protocolVersion: ACP_PROTOCOL_VERSION,
           agentCapabilities: {
@@ -247,6 +256,7 @@ export class AcpServer {
           authMethods: [],
           agentInfo: { name: 'mogong', version: VERSION },
         };
+      }
       case 'authenticate':
         return {};
       case 'session/new':
@@ -332,6 +342,39 @@ export class AcpServer {
   }
 
   /**
+   * ACP 的 fs/* 是一组客户端方法：文件读写交给客户端（编辑器的文件系统）。
+   * 这里把它们包装成 ClientFsBridge 供客户端文件系统版的 Read / Write 工具使用。
+   */
+  private fsBridge(): ClientFsBridge {
+    return {
+      readTextFile: async (params) => {
+        const res = await this.requestClient('fs/read_text_file', params);
+        return { content: typeof res?.content === 'string' ? res.content : '' };
+      },
+      writeTextFile: async (params) => {
+        await this.requestClient('fs/write_text_file', params);
+      },
+    };
+  }
+
+  /**
+   * 本会话的工具覆盖项：按 initialize 里客户端声明的能力，
+   * 把 Bash（terminal）与 Read / Write（fs）换成走客户端协议的版本。
+   */
+  private clientToolOverrides(sessionId: string): Tool[] | undefined {
+    const overrides: Tool[] = [];
+    if (this.clientTerminal) {
+      overrides.push(createClientTerminalBashTool(this.terminalBridge(), sessionId));
+    }
+    if (this.clientFs.read || this.clientFs.write) {
+      const bridge = this.fsBridge();
+      if (this.clientFs.read) overrides.push(createClientFsReadTool(bridge, sessionId));
+      if (this.clientFs.write) overrides.push(createClientFsWriteTool(bridge, sessionId));
+    }
+    return overrides.length > 0 ? overrides : undefined;
+  }
+
+  /**
    * 建会话（runtime + MCP + 授权回调）。`id` 同时作为磁盘会话 id，
    * 这样 session/load 能按 id 找回来；`existing` 传入已打开的存储用于恢复会话。
    */
@@ -348,7 +391,7 @@ export class AcpServer {
     for (const w of warnings) this.log(w);
     const permissionMode = this.opts.permissionMode ?? settings.permissions?.defaultMode ?? 'default';
     const store = existing ?? SessionStore.create(cwd, resolved.providerName, resolved.model, id);
-    const toolOverrides = this.clientTerminal ? [createClientTerminalBashTool(this.terminalBridge(), id)] : undefined;
+    const toolOverrides = this.clientToolOverrides(id);
     const runtime = new AgentRuntime({
       cwd,
       settings,

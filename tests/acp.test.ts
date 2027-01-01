@@ -193,6 +193,8 @@ describe('ACP 服务端（stdio JSON-RPC）', () => {
 
     // 客户端未声明 terminal 能力：服务端不会调用 terminal/* 客户端方法
     expect(h.messages.some((m) => typeof m.method === 'string' && m.method.startsWith('terminal/'))).toBe(false);
+    // 也未声明 fs 能力：不会调用 fs/* 客户端方法
+    expect(h.messages.some((m) => typeof m.method === 'string' && m.method.startsWith('fs/'))).toBe(false);
 
     expect(await h.end()).toBe(0);
   });
@@ -349,6 +351,96 @@ describe('ACP 服务端（stdio JSON-RPC）', () => {
     const text: string = toolEnd.content[0].content.text;
     expect(text).toContain('命令超时（1000 ms）');
     expect(text).toContain('partial output');
+    expect(await h.end()).toBe(0);
+  });
+
+  it('客户端声明 fs 能力时，Read / Write 走 fs/* 客户端方法', async () => {
+    const { cwd, home } = writeMockProject(tmpRoot, [
+      { toolUse: [{ name: 'Read', input: { file_path: 'notes.txt' } }] },
+      { toolUse: [{ name: 'Write', input: { file_path: 'client-out.txt', content: 'written by client' } }] },
+      { text: '完成' },
+    ]);
+    process.env.MOGONG_HOME = home;
+    const h = startHarness(cwd, home);
+
+    h.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } } },
+    });
+    await h.waitResponse(1);
+    h.send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd, mcpServers: [] } });
+    const sessionId: string = (await h.waitResponse(2)).result.sessionId;
+    h.send({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'session/prompt',
+      params: { sessionId, prompt: [{ type: 'text', text: '读文件再写文件' }] },
+    });
+
+    // Read 是只读工具（免授权）：相对路径解析为绝对路径后发 fs/read_text_file
+    const read = await h.waitFor((m) => m.method === 'fs/read_text_file');
+    expect(read.params).toEqual({ sessionId, path: path.join(cwd, 'notes.txt'), limit: 1500 });
+    h.send({ jsonrpc: '2.0', id: read.id, result: { content: '第一行\n第二行\n' } });
+
+    // Write 在默认权限模式下需要客户端授权，批准后才发 fs/write_text_file
+    const perm = await h.waitFor((m) => m.method === 'session/request_permission');
+    expect(perm.params.toolCall.title).toContain('Write');
+    h.send({ jsonrpc: '2.0', id: perm.id, result: { outcome: { outcome: 'selected', optionId: 'allow_once' } } });
+
+    const write = await h.waitFor((m) => m.method === 'fs/write_text_file');
+    expect(write.params).toEqual({
+      sessionId,
+      path: path.join(cwd, 'client-out.txt'),
+      content: 'written by client',
+    });
+    h.send({ jsonrpc: '2.0', id: write.id, result: {} });
+
+    const done = await h.waitResponse(3);
+    expect(done.result).toEqual({ stopReason: 'end_turn' });
+
+    const updates = h.messages.filter((m) => m.method === 'session/update').map((m) => m.params.update);
+    const finished = updates.filter((u: any) => u.sessionUpdate === 'tool_call_update' && u.status === 'completed');
+    expect(finished).toHaveLength(2);
+    const readText: string = finished[0].content[0].content.text;
+    expect(readText).toContain('     1\t第一行');
+    expect(readText).toContain('     2\t第二行');
+    expect(finished[1].content[0].content.text).toContain('已创建');
+    // 写入只发往客户端：服务端本地不落盘
+    expect(fs.existsSync(path.join(cwd, 'client-out.txt'))).toBe(false);
+    expect(await h.end()).toBe(0);
+  });
+
+  it('只声明 readTextFile 时 Read 走客户端，Write 仍在本地执行', async () => {
+    const { cwd, home } = writeMockProject(tmpRoot, [
+      { toolUse: [{ name: 'Write', input: { file_path: 'local-out.txt', content: 'written locally' } }] },
+      { text: '好了' },
+    ]);
+    process.env.MOGONG_HOME = home;
+    const h = startHarness(cwd, home);
+
+    h.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: true } } },
+    });
+    await h.waitResponse(1);
+    h.send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd, mcpServers: [] } });
+    const sessionId: string = (await h.waitResponse(2)).result.sessionId;
+    h.send({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'session/prompt',
+      params: { sessionId, prompt: [{ type: 'text', text: '写个文件' }] },
+    });
+
+    const perm = await h.waitFor((m) => m.method === 'session/request_permission');
+    h.send({ jsonrpc: '2.0', id: perm.id, result: { outcome: { outcome: 'selected', optionId: 'allow_once' } } });
+    expect((await h.waitResponse(3)).result).toEqual({ stopReason: 'end_turn' });
+    expect(fs.readFileSync(path.join(cwd, 'local-out.txt'), 'utf8')).toBe('written locally');
+    expect(h.messages.some((m) => typeof m.method === 'string' && m.method.startsWith('fs/'))).toBe(false);
     expect(await h.end()).toBe(0);
   });
 
