@@ -48,11 +48,13 @@ type Role = 'user' | 'assistant';
 type ContentBlock =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string }
-  | { type: 'tool_use'; id: string; name: string;
-      input: Record<string, unknown>; rawArguments?: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown>; rawArguments?: string }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
 
-interface Message { role: Role; content: ContentBlock[]; }
+interface Message {
+  role: Role;
+  content: ContentBlock[];
+}
 ```
 
 - 规范模型只有 `user` / `assistant` 两种角色。工具结果放在 **user 消息的 `tool_result` 块**里，与原 assistant 消息中的 `tool_use` 一一对应
@@ -62,10 +64,13 @@ interface Message { role: Role; content: ContentBlock[]; }
 ### 5.2.2 Provider 接口与流式事件
 
 ```ts
-type StopReason = 'end_turn' | 'tool_use' | 'max_tokens'
-                | 'stop_sequence' | 'refusal' | 'error';
+type StopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'stop_sequence' | 'refusal' | 'error';
 
-interface Usage { inputTokens: number; outputTokens: number; cacheReadTokens?: number; }
+interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+}
 
 type StreamEvent =
   | { type: 'text_delta'; text: string }
@@ -104,21 +109,21 @@ interface Provider {
 
 ```ts
 interface ProviderProfile {
-  type?: 'openai-compatible' | 'ollama' | 'ollama-native' | 'gemini' | 'mock';  // 默认 openai-compatible
-  baseUrl?: string;            // 如 https://api.deepseek.com/v1
-  apiKey?: string;             // 直接写 key（不推荐入库）
-  apiKeyEnv?: string;          // 从环境变量读 key，如 DEEPSEEK_API_KEY
-  model?: string;              // 该 provider 的默认模型
-  models?: string[];           // 供 /model 展示的候选模型
+  type?: 'openai-compatible' | 'ollama' | 'ollama-native' | 'gemini' | 'mock'; // 默认 openai-compatible
+  baseUrl?: string; // 如 https://api.deepseek.com/v1
+  apiKey?: string; // 直接写 key（不推荐入库）
+  apiKeyEnv?: string; // 从环境变量读 key，如 DEEPSEEK_API_KEY
+  model?: string; // 该 provider 的默认模型
+  models?: string[]; // 供 /model 展示的候选模型
   contextWindow?: number;
-  maxTokens?: number;          // 单次回复上限，默认 8192
+  maxTokens?: number; // 单次回复上限，默认 8192
   temperature?: number;
-  streamUsage?: boolean;       // 是否发 stream_options.include_usage，默认 true
-  maxTokensField?: 'max_tokens' | 'max_completion_tokens';  // 默认 max_tokens
+  streamUsage?: boolean; // 是否发 stream_options.include_usage，默认 true
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens'; // 默认 max_tokens
   headers?: Record<string, string>;
-  extraBody?: Record<string, unknown>;  // 合并进请求体
-  scriptPath?: string;         // 仅 mock
-  script?: MockTurn[];         // 仅 mock
+  extraBody?: Record<string, unknown>; // 合并进请求体
+  scriptPath?: string; // 仅 mock
+  script?: MockTurn[]; // 仅 mock
   timeoutMs?: number;
 }
 ```
@@ -127,24 +132,24 @@ API Key 解析顺序：`profile.apiKey` → `env[profile.apiKeyEnv]` → `env.MO
 
 ### 5.3.3 内置预设（`config/presets.ts`）
 
-| 名称 | 别名 | 默认 baseUrl | Key 环境变量 | 默认模型 |
-|---|---|---|---|---|
-| `deepseek` | — | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-flash` |
-| `qwen` | `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | `qwen-plus` |
-| `zhipu` | `glm`、`bigmodel` | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` | `glm-4.6` |
-| `kimi` | `moonshot` | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` | `kimi-k2-turbo-preview` |
-| `minimax` | — | `https://api.minimaxi.com/v1` | `MINIMAX_API_KEY` | `MiniMax-M2` |
-| `siliconflow` | — | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` | `deepseek-ai/DeepSeek-V3` |
-| `openrouter` | — | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | 需自填 |
-| `openai` | — | `https://api.openai.com/v1` | `OPENAI_API_KEY` | 需自填 |
-| `gemini` | — | `https://generativelanguage.googleapis.com` | `GEMINI_API_KEY` | `gemini-2.5-pro` |
-| `ollama` | — | `http://localhost:11434/v1` | 免鉴权 | 需自填 |
-| `mock` | — | — | — | `mock` |
+| 名称          | 别名              | 默认 baseUrl                                        | Key 环境变量          | 默认模型                  |
+| ------------- | ----------------- | --------------------------------------------------- | --------------------- | ------------------------- |
+| `deepseek`    | —                 | `https://api.deepseek.com/v1`                       | `DEEPSEEK_API_KEY`    | `deepseek-flash`          |
+| `qwen`        | `dashscope`       | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY`   | `qwen-plus`               |
+| `zhipu`       | `glm`、`bigmodel` | `https://open.bigmodel.cn/api/paas/v4`              | `ZHIPUAI_API_KEY`     | `glm-4.6`                 |
+| `kimi`        | `moonshot`        | `https://api.moonshot.cn/v1`                        | `MOONSHOT_API_KEY`    | `kimi-k2-turbo-preview`   |
+| `minimax`     | —                 | `https://api.minimaxi.com/v1`                       | `MINIMAX_API_KEY`     | `MiniMax-M2`              |
+| `siliconflow` | —                 | `https://api.siliconflow.cn/v1`                     | `SILICONFLOW_API_KEY` | `deepseek-ai/DeepSeek-V3` |
+| `openrouter`  | —                 | `https://openrouter.ai/api/v1`                      | `OPENROUTER_API_KEY`  | 需自填                    |
+| `openai`      | —                 | `https://api.openai.com/v1`                         | `OPENAI_API_KEY`      | 需自填                    |
+| `gemini`      | —                 | `https://generativelanguage.googleapis.com`         | `GEMINI_API_KEY`      | `gemini-2.5-pro`          |
+| `ollama`      | —                 | `http://localhost:11434/v1`                         | 免鉴权                | 需自填                    |
+| `mock`        | —                 | —                                                   | —                     | `mock`                    |
 
 > 预设只是模板：用户 `settings.providers.<name>` 与预设逐字段合并（用户优先）。`ollama` 预设走 `/v1` 兼容端点；原生适配器已内置：`type: "ollama-native"`（Ollama `/api/chat`，NDJSON）与 `type: "gemini"`（Gemini `generateContent`，SSE，即 `gemini` 预设）。端点兼容性与实测结果见 [providers.cn.md](providers.cn.md)。
 
 **Provider 选择顺序**：`--provider` > `MOGONG_PROVIDER` > `settings.provider` > 自动探测（配置里有 key 的 profile，或环境中出现预设的 Key 环境变量）。  
-**模型选择顺序**：`--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`。两者缺失时给出带示例的 `ConfigError`。字面量 `default` 是别名，表示“使用默认模型”（类似 Claude Code 的 `model: "default"`）：在每一层都会被跳过并继续回退，最终落到 provider 的预设默认模型（如 `deepseek` → `deepseek-flash`），不会作为真实模型名发给接口。运行时 `/model default` 切回默认模型；`/model` 选择器在该 provider 有默认模型时会列出 `default (<解析后的模型>)` 一项。别名生效时，TUI banner、状态栏和 `/model` 输出均显示 `default (<解析后的模型>)`（如 `deepseek/default (deepseek-flash)`），与选择器一致；`mogong config` 输出 `resolved.modelAlias`。
+**模型选择顺序**：`--model` > `MOGONG_MODEL` > `settings.model` > `profile.model`。两者缺失时给出带示例的 `ConfigError`。字面量 `default` 是别名，表示“使用默认模型”：在每一层都会被跳过并继续回退，最终落到 provider 的预设默认模型（如 `deepseek` → `deepseek-flash`），不会作为真实模型名发给接口。运行时 `/model default` 切回默认模型；`/model` 选择器在该 provider 有默认模型时会列出 `default (<解析后的模型>)` 一项。别名生效时，TUI banner、状态栏和 `/model` 输出均显示 `default (<解析后的模型>)`（如 `deepseek/default (deepseek-flash)`），与选择器一致；`mogong config` 输出 `resolved.modelAlias`。
 
 ### 5.3.4 OpenAI 兼容适配器（`providers/openai.ts` + `providers/sse.ts`）
 
@@ -183,17 +188,17 @@ API Key 解析顺序：`profile.apiKey` → `env[profile.apiKeyEnv]` → `env.MO
 
 ### 5.4.1 Runtime 职责（`runtime.ts`）
 
-| 成员 | 说明 |
-|---|---|
-| `send(prompt)` | async generator，产出 `AgentEvent`；内部执行 UserPromptSubmit hook、落盘、调用循环 |
-| `abort()` | 中断当前运行（AbortController） |
-| `compact(instructions?)` | 手动压缩历史并落盘 compact 事件 |
-| `reset()` | `/clear`：清空历史、新建会话文件、重置用量 |
-| `switchModel(providerName, model)` | `/model`：热切换 provider/model（重建 profile/Provider） |
-| `loadSession(filePath)` | `/resume`：从 JSONL 重建历史与会话 |
-| `history` / `usage` / `contextEstimate()` | 供状态栏、`/cost`、压缩判定使用 |
-| `runSubagent(req)` | 供 `Task` 工具调用，独立上下文跑一个子循环 |
-| `approver` | 可赋值的审批回调（TUI 挂交互式，print 模式用非交互式） |
+| 成员                                      | 说明                                                                               |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `send(prompt)`                            | async generator，产出 `AgentEvent`；内部执行 UserPromptSubmit hook、落盘、调用循环 |
+| `abort()`                                 | 中断当前运行（AbortController）                                                    |
+| `compact(instructions?)`                  | 手动压缩历史并落盘 compact 事件                                                    |
+| `reset()`                                 | `/clear`：清空历史、新建会话文件、重置用量                                         |
+| `switchModel(providerName, model)`        | `/model`：热切换 provider/model（重建 profile/Provider）                           |
+| `loadSession(filePath)`                   | `/resume`：从 JSONL 重建历史与会话                                                 |
+| `history` / `usage` / `contextEstimate()` | 供状态栏、`/cost`、压缩判定使用                                                    |
+| `runSubagent(req)`                        | 供 `Task` 工具调用，独立上下文跑一个子循环                                         |
+| `approver`                                | 可赋值的审批回调（TUI 挂交互式，print 模式用非交互式）                             |
 
 ### 5.4.2 AgentEvent 事件流
 
@@ -205,8 +210,7 @@ type AgentEvent =
   | { type: 'message'; message: Message; stopReason: StopReason; usage: Usage }
   | { type: 'tool_start'; id: string; name: string; input: unknown; summary: string }
   | { type: 'permission_request'; id: string; name: string; summary: string; reason?: string }
-  | { type: 'tool_end'; id: string; name: string; result: ToolResult;
-      durationMs: number; denied?: boolean }
+  | { type: 'tool_end'; id: string; name: string; result: ToolResult; durationMs: number; denied?: boolean }
   | { type: 'todos'; todos: TodoItem[] }
   | { type: 'compact'; summary: string; dropped: number; usage?: Usage }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string }
@@ -263,12 +267,12 @@ tool_use 块
 
 **边界约定**：
 
-| 场景 | 行为 |
-|---|---|
+| 场景              | 行为                                                                                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 用户中断（abort） | 未执行 / 执行中的工具全部补一条 `is_error: true`、内容为 “Interrupted by user” 的 `tool_result`，并落盘后再结束——保证历史对 OpenAI 协议始终合法（assistant.tool_calls 必须有配对的 tool 消息） |
-| 模型调用异常 | `notice(error)` + `done('error')`；历史保持中断前状态，用户可重新输入 |
-| 工具抛出异常 | 捕获为 `tool_result(is_error)` 交还模型自我修正，不终止循环 |
-| 未知 stopReason | 无工具调用即视为结束 |
+| 模型调用异常      | `notice(error)` + `done('error')`；历史保持中断前状态，用户可重新输入                                                                                                                          |
+| 工具抛出异常      | 捕获为 `tool_result(is_error)` 交还模型自我修正，不终止循环                                                                                                                                    |
+| 未知 stopReason   | 无工具调用即视为结束                                                                                                                                                                           |
 
 ### 5.4.6 子代理（`Task` 工具）
 
@@ -287,19 +291,23 @@ tool_use 块
 interface Tool {
   name: string;
   description: string;
-  inputSchema: Record<string, unknown>;   // 给模型的 JSON Schema（zod 自动生成）
-  readOnly: boolean;                      // 只读 → 默认自动放行
+  inputSchema: Record<string, unknown>; // 给模型的 JSON Schema（zod 自动生成）
+  readOnly: boolean; // 只读 → 默认自动放行
   concurrencySafe: boolean;
   validate(input: unknown): { ok: true; value: any } | { ok: false; error: string };
   execute(input: any, ctx: ToolContext): Promise<ToolResult>;
-  formatSummary?(input: any): string;     // UI / 审批框摘要
+  formatSummary?(input: any): string; // UI / 审批框摘要
   getResource?(input: any): string | undefined; // 权限规则匹配用（命令 / URL 等）
-  getPaths?(input: any): string[];              // 涉及的路径（cwd 边界检查）
+  getPaths?(input: any): string[]; // 涉及的路径（cwd 边界检查）
 }
 
 interface ToolContext {
-  cwd: string; sessionId: string; signal?: AbortSignal;
-  settings: Settings; fileState: FileStateTracker; todos: TodoList;
+  cwd: string;
+  sessionId: string;
+  signal?: AbortSignal;
+  settings: Settings;
+  fileState: FileStateTracker;
+  todos: TodoList;
   spawnSubagent?(req: SubagentRequest): Promise<ToolResult>;
   fetchFn?: typeof fetch;
 }
@@ -309,18 +317,18 @@ interface ToolContext {
 
 ### 5.5.2 内置工具一览
 
-| 工具 | 输入（zod） | 只读 | 行为要点 |
-|---|---|---|---|
-| `Read` | `file_path`，`offset?`（起始行，1 基），`limit?`（默认 1500 行） | ✓ | 带行号（`%6d\t`）；单行超 2000 字符截断；二进制（含 NUL）报错；目录报错；记录 mtime/大小到 `fileState` |
-| `Write` | `file_path`，`content` | ✗ | 自动建父目录；返回“新建/覆盖 + 字节数 + 行数”；更新 `fileState` |
-| `Edit` | `file_path`，`old_string`，`new_string`，`replace_all?` | ✗ | 精确字符串替换；要求**先 Read 过**且文件未被外部修改（mtime 一致）；`old_string` 必须唯一（除非 `replace_all`）；返回 diff 预览 |
-| `Bash` | `command`，`timeout?`（毫秒，默认 120s，上限 600s），`description?` | ✗ | `bash -c` 在 `cwd` 执行，独立进程组；超时 / 中断杀整组；stdout/stderr 各最多保留 30k 字符（首尾各半）；输出 `Exit code` + stdout + stderr；非零退出即 `is_error`；Windows 下改用 `cmd.exe /d /s /c`，杀进程树用 `taskkill /T /F` |
-| `Glob` | `pattern`，`path?` | ✓ | 自实现 glob→正则（`*`、`**`、`?`、`{a,b}`）；默认跳过 `node_modules/.git/dist/build/...`；按 mtime 倒序，最多 200 条 |
-| `Grep` | `pattern`（正则），`path?`，`glob?`，`output_mode?`（`content` / `files_with_matches` / `count`，默认 `files_with_matches`），`ignore_case?` | ✓ | 自实现遍历 + 正则逐行匹配；跳过二进制与忽略目录；最多 200 文件 / 500 条匹配 |
-| `TodoWrite` | `todos: [{content, status: pending\|in_progress\|completed, activeForm?}]` | ✓ | 更新会话待办，循环发 `todos` 事件；无需审批 |
-| `Task` | `description`，`prompt`，`subagent_type?` | ✗ | 调 `ctx.spawnSubagent`，返回子代理最终报告 |
-| `WebFetch` | `url` | ✓ | 仅 http(s)；HTML 去 script/style/标签并解码常见实体为纯文本；最多 50k 字符；超时与 `User-Agent` |
-| `WebSearch` | `query`，`maxResults?`（1–10，默认取配置或 5） | ✓ | 可插拔搜索服务：`tavily`（POST + `api_key`）、`brave`（GET + `X-Subscription-Token`）、`custom`（POST `{query, max_results}` + 可选 Bearer）；`settings.webSearch` 或 `TAVILY_API_KEY` / `BRAVE_API_KEY` 自动探测；返回标题 / URL / 摘要，总长截断 15k |
+| 工具        | 输入（zod）                                                                                                                                  | 只读 | 行为要点                                                                                                                                                                                                                                               |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Read`      | `file_path`，`offset?`（起始行，1 基），`limit?`（默认 1500 行）                                                                             | ✓    | 带行号（`%6d\t`）；单行超 2000 字符截断；二进制（含 NUL）报错；目录报错；记录 mtime/大小到 `fileState`                                                                                                                                                 |
+| `Write`     | `file_path`，`content`                                                                                                                       | ✗    | 自动建父目录；返回“新建/覆盖 + 字节数 + 行数”；更新 `fileState`                                                                                                                                                                                        |
+| `Edit`      | `file_path`，`old_string`，`new_string`，`replace_all?`                                                                                      | ✗    | 精确字符串替换；要求**先 Read 过**且文件未被外部修改（mtime 一致）；`old_string` 必须唯一（除非 `replace_all`）；返回 diff 预览                                                                                                                        |
+| `Bash`      | `command`，`timeout?`（毫秒，默认 120s，上限 600s），`description?`                                                                          | ✗    | `bash -c` 在 `cwd` 执行，独立进程组；超时 / 中断杀整组；stdout/stderr 各最多保留 30k 字符（首尾各半）；输出 `Exit code` + stdout + stderr；非零退出即 `is_error`；Windows 下改用 `cmd.exe /d /s /c`，杀进程树用 `taskkill /T /F`                       |
+| `Glob`      | `pattern`，`path?`                                                                                                                           | ✓    | 自实现 glob→正则（`*`、`**`、`?`、`{a,b}`）；默认跳过 `node_modules/.git/dist/build/...`；按 mtime 倒序，最多 200 条                                                                                                                                   |
+| `Grep`      | `pattern`（正则），`path?`，`glob?`，`output_mode?`（`content` / `files_with_matches` / `count`，默认 `files_with_matches`），`ignore_case?` | ✓    | 自实现遍历 + 正则逐行匹配；跳过二进制与忽略目录；最多 200 文件 / 500 条匹配                                                                                                                                                                            |
+| `TodoWrite` | `todos: [{content, status: pending\|in_progress\|completed, activeForm?}]`                                                                   | ✓    | 更新会话待办，循环发 `todos` 事件；无需审批                                                                                                                                                                                                            |
+| `Task`      | `description`，`prompt`，`subagent_type?`                                                                                                    | ✗    | 调 `ctx.spawnSubagent`，返回子代理最终报告                                                                                                                                                                                                             |
+| `WebFetch`  | `url`                                                                                                                                        | ✓    | 仅 http(s)；HTML 去 script/style/标签并解码常见实体为纯文本；最多 50k 字符；超时与 `User-Agent`                                                                                                                                                        |
+| `WebSearch` | `query`，`maxResults?`（1–10，默认取配置或 5）                                                                                               | ✓    | 可插拔搜索服务：`tavily`（POST + `api_key`）、`brave`（GET + `X-Subscription-Token`）、`custom`（POST `{query, max_results}` + 可选 Bearer）；`settings.webSearch` 或 `TAVILY_API_KEY` / `BRAVE_API_KEY` 自动探测；返回标题 / URL / 摘要，总长截断 15k |
 
 > 路线图：`NotebookEdit`、Skills 加载工具、后台任务管理。
 
@@ -335,12 +343,12 @@ interface ToolContext {
 
 ### 5.6.1 权限模式
 
-| 模式 | 行为 |
-|---|---|
-| `default` | 只读工具自动放行；Write/Edit/Bash 等有副作用工具需审批 |
-| `acceptEdits` | 在 default 基础上自动放行 `Edit` / `Write` |
-| `plan` | 只读分析模式：非只读工具一律拒绝（提示 “plan mode is read-only”） |
-| `bypassPermissions` | 除内置硬拒绝规则外全部放行（等同 yolo，谨慎使用） |
+| 模式                | 行为                                                              |
+| ------------------- | ----------------------------------------------------------------- |
+| `default`           | 只读工具自动放行；Write/Edit/Bash 等有副作用工具需审批            |
+| `acceptEdits`       | 在 default 基础上自动放行 `Edit` / `Write`                        |
+| `plan`              | 只读分析模式：非只读工具一律拒绝（提示 “plan mode is read-only”） |
+| `bypassPermissions` | 除内置硬拒绝规则外全部放行（等同 yolo，谨慎使用）                 |
 
 模式来源：`--permission-mode` > `MOGONG_PERMISSION_MODE` > `settings.permissions.defaultMode` > `default`。
 
@@ -387,8 +395,17 @@ mcp__github                 # 同上（无通配符时按前缀匹配）
 引擎是纯函数式类 `PermissionEngine`（构造注入 cwd、规则、模式），不接触终端；审批通过 `Approver` 注入：
 
 ```ts
-interface ApprovalRequest { toolName: string; input: unknown; summary: string; reason?: string; }
-interface ApprovalResponse { approved: boolean; always?: boolean; reason?: string; }
+interface ApprovalRequest {
+  toolName: string;
+  input: unknown;
+  summary: string;
+  reason?: string;
+}
+interface ApprovalResponse {
+  approved: boolean;
+  always?: boolean;
+  reason?: string;
+}
 type Approver = (req: ApprovalRequest) => Promise<ApprovalResponse>;
 ```
 
@@ -469,11 +486,11 @@ provider 回报的 usage 优先；估算只用于压缩判定与缺失兜底。�
 - **输入**：stdin 写入 JSON 载荷 `{hook_event_name, session_id, cwd, tool_name?, tool_input?, tool_response?, prompt?}`，写完即关闭
 - **输出与退出码**：
 
-| 退出码 / 输出 | 语义 |
-|---|---|
-| `0` | 成功；stdout 若为 JSON：`decision: "block"` → 阻断并取 `reason`；`additionalContext`（或 `hookSpecificOutput.additionalContext`）追加为上下文 |
-| `2` | 阻断：stderr 文本作为原因（PreToolUse → 该工具不执行并回错误结果；UserPromptSubmit → 取消本次提交） |
-| 其他 / 超时（默认 60s） / 启动失败 | 非阻断：记 `notice(warn)`，继续执行 |
+| 退出码 / 输出                      | 语义                                                                                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`                                | 成功；stdout 若为 JSON：`decision: "block"` → 阻断并取 `reason`；`additionalContext`（或 `hookSpecificOutput.additionalContext`）追加为上下文 |
+| `2`                                | 阻断：stderr 文本作为原因（PreToolUse → 该工具不执行并回错误结果；UserPromptSubmit → 取消本次提交）                                           |
+| 其他 / 超时（默认 60s） / 启动失败 | 非阻断：记 `notice(warn)`，继续执行                                                                                                           |
 
 - matcher 匹配失败按精确相等处理；非工具事件忽略 matcher
 
@@ -511,28 +528,29 @@ provider 回报的 usage 优先；估算只用于压缩判定与缺失兜底。�
 
 ### 5.8.3 Slash 命令（`src/commands/registry.ts`）
 
-| 命令 | 说明 |
-|---|---|
-| `/help` | 列出内建与自定义命令 |
-| `/clear` | 清空当前对话，新建会话 |
-| `/compact [指示]` | 立即压缩上下文（可带摘要侧重） |
-| `/model [provider/model]` | 查看或切换模型；`/model deepseek/deepseek-v4-pro` 可跨 provider |
-| `/sessions` | 列出当前目录的历史会话（id、时间、首条消息摘要） |
-| `/resume [id]` | 恢复指定会话（`latest` 或 id 前缀）并清屏 |
-| `/permissions` | 显示当前模式与生效规则（含来源） |
-| `/cost` | 累计 token 用量与估算费用、上下文占用 |
-| `/copy [n]` | 复制倒数第 n 条助手回复（默认 1）到剪贴板 |
-| `/remember <内容>` | 把一条信息写入当前项目的跨会话记忆（`MEMORY.md`） |
-| `/rewind [n]` | 回退会话到之前第 n 条用户消息之前（默认 1），并落盘 `rewind` 条目 |
-| `/init` | 以预设提示让 agent 分析仓库并生成 `MOGONG.md` |
-| `/exit` | 退出 |
+| 命令                      | 说明                                                              |
+| ------------------------- | ----------------------------------------------------------------- |
+| `/help`                   | 列出内建与自定义命令                                              |
+| `/clear`                  | 清空当前对话，新建会话                                            |
+| `/compact [指示]`         | 立即压缩上下文（可带摘要侧重）                                    |
+| `/model [provider/model]` | 查看或切换模型；`/model deepseek/deepseek-v4-pro` 可跨 provider   |
+| `/sessions`               | 列出当前目录的历史会话（id、时间、首条消息摘要）                  |
+| `/resume [id]`            | 恢复指定会话（`latest` 或 id 前缀）并清屏                         |
+| `/permissions`            | 显示当前模式与生效规则（含来源）                                  |
+| `/cost`                   | 累计 token 用量与估算费用、上下文占用                             |
+| `/copy [n]`               | 复制倒数第 n 条助手回复（默认 1）到剪贴板                         |
+| `/remember <内容>`        | 把一条信息写入当前项目的跨会话记忆（`MEMORY.md`）                 |
+| `/rewind [n]`             | 回退会话到之前第 n 条用户消息之前（默认 1），并落盘 `rewind` 条目 |
+| `/init`                   | 以预设提示让 agent 分析仓库并生成 `MOGONG.md`                     |
+| `/exit`                   | 退出                                                              |
 
 **自定义命令**：`.mogong/commands/<name>.md`（项目）与 `~/.mogong/commands/<name>.md`（用户；同名项目优先）。文件可选 frontmatter（`description`、`argument-hint`），正文为提示词模板，`$ARGUMENTS` 替换为调用参数，例如：
 
 ```markdown
 ---
-description: 审查当前 git 暂存区的改动
----
+
+## description: 审查当前 git 暂存区的改动
+
 请审查暂存区的改动（git diff --cached），重点关注正确性、边界条件和安全问题，
 每条问题给出 file:line 与修改建议。
 补充要求：$ARGUMENTS
@@ -552,13 +570,17 @@ description: 审查当前 git 暂存区的改动
 
 ```jsonc
 {
-  "name": "my-plugin",            // 缺省用目录名
+  "name": "my-plugin", // 缺省用目录名
   "version": "0.1.0",
   "description": "...",
-  "enabled": true,                // false 时忽略
-  "commands": "commands",         // 自定义命令目录（相对插件目录，默认 commands）
-  "skills": "skills",             // Skills 目录（默认 skills）
-  "hooks": { "PostToolUse": [ /* 与 settings.hooks 同格式 */ ] },
+  "enabled": true, // false 时忽略
+  "commands": "commands", // 自定义命令目录（相对插件目录，默认 commands）
+  "skills": "skills", // Skills 目录（默认 skills）
+  "hooks": {
+    "PostToolUse": [
+      /* 与 settings.hooks 同格式 */
+    ]
+  },
   "mcpServers": { "svc": { "command": "node", "args": ["srv.js"] } }
 }
 ```
@@ -606,8 +628,8 @@ type SessionEntry =
   | { type: 'meta'; sessionId: string; cwd: string; provider: string; model: string; createdAt: string }
   | { type: 'message'; role: Role; content: ContentBlock[]; usage?: Usage; timestamp: string }
   | { type: 'compact'; summary: string; kept: Message[]; dropped: number; timestamp: string }
-  | { type: 'rewind'; kept: Message[]; timestamp: string }   // /rewind 回退后的历史
-  | { type: 'usage'; usage: Usage; timestamp: string }   // 子代理等未落消息的用量
+  | { type: 'rewind'; kept: Message[]; timestamp: string } // /rewind 回退后的历史
+  | { type: 'usage'; usage: Usage; timestamp: string }; // 子代理等未落消息的用量
 ```
 
 - 全程同步追加（`appendFileSync`），每行一个合法 JSON，崩溃最多损坏最后一行（读取时跳过坏行）
@@ -623,31 +645,42 @@ type SessionEntry =
 
 ## 5.10 界面层（`src/ui/`）
 
-### 5.10.1 Ink TUI（`app.tsx` + `components.tsx`）
+### 5.10.1 Ink TUI（`app.tsx` 编排层 + `hooks/` + `components/`）
 
 布局与展示规范见 3.3。实现要点：
 
+- 源码结构（按模块划分）：`app.tsx` 只做事件循环与状态编排，视图状态拆入 hooks（`useTranscriptViewport` 滚动/可见范围/锚定、`useTextSelection` 选区状态机/鼠标 + `useCopyOnSelect` 自动复制、`useExpansionState` 折叠/明细、`useKeybindings`），组件按目录拆分：`components/messages/` 逐条消息 + `Messages` 列表，`components/MarkdownView.tsx`，`components/Spinner/`，`components/shell/`（运行中 Bash 预览），`components/PromptInput/`（InputBox/PromptInput、`PromptInputFooter`、`HistorySearchInput`、`PromptInputFooterSuggestions`、`inputBuffer`/`inputPaste` 粘贴占位符及 `usePromptInputBuffer`/`useInputHistory`/`useHistorySearch`/`usePromptSuggestions`/`usePromptPaste`/`usePromptInputPlaceholder` 状态 hooks），`components/transcript/`（视口、选区高亮、行高估算 `rows.ts`），`ink/components/ScrollBox.tsx`，`design-system/KeyboardShortcutHint.tsx`；`components.tsx` 保留为兼容 barrel；工具按 `tools/<Name>Tool/index.ts` 目录化，后台任务在 `tasks/background.ts`，工具结果渲染在 `toolResults/`（`BashToolResultMessage` 等）
+- 选区状态机（`ui/ink/selection.ts` + `hooks/useTextSelection.ts` + `hooks/useCopyOnSelect.ts`）：使用 `SelectionState` 与 `createSelectionState` / `startSelection` / `updateSelection` / `finishSelection` / `clearSelection` / `hasSelection` / `selectionBounds` / `isCellSelected` / `getSelectedText`；按下后 `focus` 为空，首次移动仍在 anchor 同格会被忽略（单击不会变成 1 格选区），拖选结束由 `useCopyOnSelect` 订阅选区通知自动复制并保留高亮（`copySelectionNoClear`），`copySelection` 复制后清除高亮
+- 滚动视口（`ui/ink/components/ScrollBox.tsx` + `ui/ink/scrollBox.ts` + `hooks/useTranscriptViewport.ts`）：`ScrollBox` 负责固定高度裁剪、`contentOffset`（负 `marginTop`）平移与覆盖层；`virtualItemRange` 在可见窗口上下各扩展 `OVERSCAN_ROWS=80` 行作为虚拟渲染窗口（overscan），只渲染窗口内条目同时保持视口内容逐行对齐
+
 - 转录视口：已完成条目渲染在应用内可滚动视口中（固定高度 + `overflow="hidden"`，内层用负 `marginTop` 表示滚动偏移），只渲染与可见行区间相交的条目，不再使用 Ink `<Static>` 写入终端滚动历史；其下方动态区保留“流式中的助手消息 / 运行中工具 / spinner”、输入区与状态栏（行数计算与视口共用 `itemRows` / `liveRows` / `statusRows`）
-- 滚动（`ui/scroll.ts`）：贴底时自动跟随（sticky）；`PageUp`/`PageDown`（翻一页少一行）、鼠标滚轮（SGR 上报 DECSET 1002 + 1006，每格 3 行）、`Ctrl+Home` 到顶部、`Ctrl+End` 回到底部；上滚时在视口正下方显示提示行 `回到底部 · Ctrl+End` / `Jump to bottom · Ctrl+End`，期间有新的用户/助手消息到达则显示 `N 条新消息 · …`（在 `pushItem` 计数），左键点击该行同样回到底部；发送消息会回到最新输出并恢复跟随；`/clear` 重置滚动状态
-- 文本选择与复制（`ui/selection.ts` + `utils/clipboard.ts`）：在转录区按住左键拖动即创建选区（按显示列计算，兼容 CJK 宽字符），通过视口内绝对定位（`marginTop`/`marginLeft`）的反显覆盖层高亮；松开鼠标即复制选中文本，并在状态栏闪现 2 秒 `已复制 N 字符` / `Copied N chars`；单击或 `Esc` 清除选区（单击不会复制）；纯文本行由与 `ItemView` 逐行一致的 `itemPlainLines()` 提供（`itemRows` 也由它派生）。剪贴板策略：本机优先原生工具（macOS `pbcopy`、Windows `clip`、Linux `wl-copy` / `xclip` / `xsel`），tmux 内用 `tmux load-buffer -w -`（失败回退 `load-buffer`），否则 OSC 52（`ESC]52;c;<base64>ST`，tmux 内用 DCS passthrough 包裹）；SSH 会话跳过本机工具。`/copy [n]` 从运行时历史复制倒数第 n 条助手回复
-- 运行中实时状态行（`RunningStatus`）：忙碌时在输入框上方显示单行：动画 spinner + 旋转动词（中：思考中 / 酝酿中 / …；英：Thinking / Pondering / Metamorphosing / …，按已用时每 3 秒切换）+ `(Ns · ↓ N tokens · thought for Ns)`：本回合已用时、输出 token = 本回合已完成消息的 `usage.outputTokens` 累计 + 当前流式增量的 `estimateTextTokens()` 估算、思考用时 = 首个 `thinking_delta` 到思考结束的时长（≥1 秒才显示）。状态栏保留 `esc 中断` / `esc to interrupt` 提示；`RUNNING_STATUS_ROWS` 计入布局行数
-- Bash 工具展示：`tool_start` 从 Bash 输入提取 `description` / `command`（按 tool_use id 记录，兼容并行调用）；有 `description` 时工具标题为 `● <description>`（运行中与完成态一致，保留耗时 / 已拒绝后缀），否则沿用 `● Bash(command)` / `名称(摘要)`；运行中对带 description 的 Bash 在标题下显示 `  ⎿ $ <command>` 预览；完成态继续显示结果预览。`itemPlainLines()` 同步镜像该展示供选区/复制使用
+- 滚动（`ui/ink/scrollBox.ts` + `hooks/useTranscriptViewport.ts`，视口渲染 `components/transcript/TranscriptViewport.tsx`）：贴底时自动跟随（sticky）；`PageUp`/`PageDown`（翻一页少一行）、鼠标滚轮（SGR 上报 DECSET 1002 + 1006，每格 3 行）、`Ctrl+Home` 到顶部、`Ctrl+End` 回到底部；上滚时在视口正下方显示提示行 `回到底部 · Ctrl+End` / `Jump to bottom · Ctrl+End`，期间有新的用户/助手消息到达则显示 `N 条新消息 · …`（在 `pushItem` 计数），左键点击该行同样回到底部；发送消息会回到最新输出并恢复跟随；`/clear` 重置滚动状态
+- 文本选择与复制（`ui/ink/selection.ts` + `hooks/useTextSelection.ts` + `components/transcript/SelectionHighlight.tsx` + `utils/clipboard.ts`）：在转录区按住左键拖动即创建选区（按显示列计算，兼容 CJK 宽字符），通过视口内绝对定位（`marginTop`/`marginLeft`）的反显覆盖层高亮；松开鼠标即复制选中文本，并在状态栏闪现 2 秒 `已复制 N 字符` / `Copied N chars`；右键对当前选区再次复制；无选区时右键粘贴剪贴板文本（与 `Ctrl+V` 走同一粘贴路径，剪贴板为空时给出提示）；有选区时 `Ctrl+C` 复制选区并清除选区（不清空输入也不退出），其他按键（输入、粘贴等）也会清除选区；选区同步保存在 ref 中，快速拖动时 press/motion/release 落在同一数据块也能在松开时正确复制；单击或 `Esc` 清除选区（单击不会复制）；纯文本行由与 `ItemView` 逐行一致的 `itemPlainLines()` 提供（`itemRows` 也由它派生）。剪贴板策略：本机优先原生工具（macOS `pbcopy`、Windows `clip`、Linux `wl-copy` / `xclip` / `xsel`），tmux 内用 `tmux load-buffer -w -`（失败回退 `load-buffer`），否则 OSC 52（`ESC]52;c;<base64>ST`，tmux 内用 DCS passthrough 包裹）；SSH 会话跳过本机工具。`/copy [n]` 从运行时历史复制倒数第 n 条助手回复
+- 折叠式会话显示（`buildDisplayItems` / `summaryText`）：默认（`expandAll=false`）把同一回合连续的 `tool` 条目与仅含思考的 `assistant` 条目折叠成 `summary` 条目（负数 id = `-lastWorkItemId`，保证行数/纯文本缓存键稳定），按工具类别计数：Read→读取文件、Grep→搜索模式、Glob→列目录、Edit/Write→编辑文件、Bash→shell 命令、其他→调用的工具，`status==='error'` 计入失败；思考耗时按阶段累计到 `assistant.thinkingMs`（`thinking_delta` 开始计时，`message`/`tool_start` 结束结转），活动行使用固定英文文案（不随界面语言翻译）：`Thought for <时长>, edited N file(s), searched for N pattern(s), read N file(s), listed N directory(ies), called N tool(s), ran N shell command(s)`，格式为 `  <子句以 ", " 连接>[ · N failed]`：当前回合运行中不弱化（`active`），结束后弱化，失败部分红色；工具/思考条目与同一回合内后面还有工具/思考的中间过程助手正文在折叠模式隐藏（不打断摘要），最终正文保留但去掉 thinking 部分。左键单击转录区任意位置或按 `Ctrl+O` 切换 `expandAll`，在摘要视图与完整明细视图之间切换（切换时清空行数/纯文本缓存）；明细形态下单击可展开条目单独展开/收起工具输出或思考（并锚定视口顶部），点击其他位置则回到折叠形态。折叠模式下 `LiveView` 隐藏流式思考文本（`showThinking={expandAll}`），运行中的工具实时显示在摘要下方；运行状态行动画帧（macOS `· ✢ ✳ ✶ ✻ ✽`，Linux `· ✢ * ✶ ✻ ✽`），英文动词使用完整动词表（193 个，含 Infusing / Julienning）
+- 回合完成行（`completion` 条目 / `completionText` / `completionVerbFor` / `formatDoneTime`）：`runAgentTurn` 在 `done` 事件记录 `turnDoneReasonRef`，`finally` 里若 reason 为 `completed` 或 `max_turns` 且 `turnStartRef` 有效，则以 `runtime.sessionId:turnSeq` 为种子用 FNV-1a 32 位哈希从 `TURN_COMPLETION_VERBS`（Baked / Brewed / Churned / Cogitated / Cooked / Crunched / Sautéed / Worked）稳定选词，推入 `completion` 条目（`durationMs = endedAt - startedAt`，`doneAt = endedAt`）；渲染为弱化行 `✻ <Verb> for <duration> · done <H:MM>`（`formatElapsedSeconds` + 本地 24 小时 `H:MM`），作为非工作条目保留在折叠视图与明细视图中，位于最终正文之后
+- 后台命令（`tasks/background.ts` 的 `BackgroundTaskManager` + `tools/BashTool/index.ts`）：Bash 输入新增 `run_in_background`（立即返回 `Command running in the background with ID: bash_N`，`ToolResult.display = "Running in the background"` 仅供 TUI 预览，模型仍看到完整 content）；后台任务通过 `BackgroundTaskManager.register()` 登记，进程 close 时 `handle.finish(exitCode, output)` 更新为 `completed`/`failed` 并通知订阅者。前台 Bash 会把自己的 `ForegroundBash` 登记为当前前台任务，运行中 `Ctrl+B` 调 `runtime.moveForegroundBashToBackground()` → `detachForeground()` → 把同一子进程转为后台任务并立即 resolve 工具结果（模型继续下一轮）；LiveView 在运行中的 Bash 下方显示 `     (ctrl+b to run in background)`。TUI 订阅 `runtime.backgroundTasks`：任务结束（非 running）时推入 `background` 条目（`backgroundText()` 生成 `Background command "<描述>" completed (exit code 0)` / `failed with exit code N`，作为非工作条目打断活动行分组）；若当前空闲则自动开启下一轮（`runAgentTurn(..., { hiddenUser: true })`，不显示 ❯ 用户消息），把 `[Background command ...]` + 命令 + 输出尾部作为隐藏用户消息交给模型；若正在运行则进入 `pendingBackgroundRef` 队列，当前回合结束后再自动继续。
+- Markdown 渲染（`utils/markdown.ts` + `components/MarkdownView.tsx`）：自实现轻量 Markdown 解析与布局，输出逐行带样式的 `MdSpan`（`MdStyle`：bold/italic/underline/dim/color）；`hasMarkdownSyntax()` 判断是否含语法，无语法时助手正文仍走原 `<Text>` + `wrapToLines` 快速路径（保持既有测试与换行行为）。支持块：围栏代码块（` ``` `/`~~~`，灰色、硬换行）、标题（`#`–`######` 去掉 `#`，h1 粗斜体下划线、其余粗体）、分隔线、表格（按列宽对齐的 `| a | b |` 与 `|---|` 分隔行）、引用（`│ ` 弱化竖线 + 斜体，续行保持竖线）、无序/有序/任务列表（`- `、`1. `、`☐`/`☑`，按缩进嵌套，续行悬挂缩进；前缀 cell 不参与断行）、段落（逐行保留换行）；行内支持粗体、斜体（下划线标识符不误判）、行内代码（黄色）、`[文本](url)`（青色下划线，只显示文本）、图片、反斜杠转义，不支持删除线。`wrapMdSpans()` 按终端显示宽度（`string-width`，CJK 双宽）换行并保留样式；`layoutMarkdown()` 在块之间插入空行并去掉首尾空行；`MarkdownView` 把每行渲染为 `<Text wrap="truncate-end">` 内的嵌套样式 `<Text>`；`itemPlainLines()` 用 `markdownPlainLines()` 取同一布局的纯文本，供选区高亮/复制并保证与渲染逐行一致；`LiveView`/`liveRows` 对流式助手文本同样走 Markdown 布局；`ItemView` 在 `hasMarkdownSyntax` 为真时使用 `MarkdownView`
+- 折叠详情与点击展开（`toolOutputParts` / `toolDisplayLines` / `thinkingLine` / `clickTogglesExpansion`）：工具条目保存完整输出 `output`（Bash 结果先经 `cleanToolOutput()` 去掉内部格式：成功时隐藏 `Exit code: 0` 与 `stdout:`/`stderr:` 标签，失败时保留 `Exit code: N`，超时/中断提示保留，空输出为 `(无输出)`），默认只显示 `resultPreview()` 的紧凑预览（最多 3 行、每行 ≤120 字符、超出时末行 `…（共 N 行）`），被截断时追加弱化提示 `(ctrl+o 展开)` / `(ctrl+o to expand)`；助手思考折叠为按终端显示宽度截断的**单行**（`truncateToWidth`，总宽度不超过终端列数），超出时同样追加提示。展开状态由 `expandAll`（`Ctrl+O` 全局切换折叠/明细视图，同时清空单条覆盖与 `transcriptShowAll`）、`transcriptShowAll`（明细视图内 `Ctrl+E` 切换全部展开 ↔ 折叠预览，同时清空单条覆盖）与 `expandOverrides`（按 item id 覆盖）共同决定，实际是否展开为 `override ?? (expandAll ? transcriptShowAll : false)`；明细视图下 `Esc` 或输入为空时的 `q`（Transcript 上下文 `transcript:exit`）经 `InputBox.onExitTranscript` 回到折叠视图；单击（press/release 同一单元格、未拖动）工具条目的内容行或截断的思考行会切换该条的展开状态（`clickTogglesExpansion` 按 `itemPlainLines` 行号做命中判断，思考行覆盖展开后换行的全部行），交互提示为 “Click to expand collapsed tool results” / `ctrl+o to expand`；真实鼠标单击的 ±1 列抖动（同一行内至多 1 列的微小拖动）在可展开条目上同样按单击处理。点击单个条目展开时若当前正在贴底跟随，会固定视口顶部并退出跟随（显示 `回到底部` 提示），避免内容变高后把展开的部分滚出视口、看起来像点击没反应。展开后工具显示完整输出行、思考显示完整文本；`ItemView` / `itemPlainLines` / `itemRows` 都接受 `expanded` 与 `columns` 参数并保持一致，展开状态变化时清除对应行数/纯文本缓存，`/clear` 重置全部展开状态。工具结果前缀：首行 `  ⎿  `（`⎿` 后两个空格）、续行缩进 5 列
+- 键位系统（`ui/keybindings/`：`types`/`parser`/`resolver`/`validate`/`schema`/`defaultBindings`/`loadUserBindings`/`shortcutFormat`/`useShortcutDisplay` + `components/PromptInput/historySearch.ts`）：沿用 `keybindings.json` 结构与动作名，上下文 `Global / Chat / Scroll / Task / Transcript / HistorySearch / Confirmation`，默认绑定（Global：ctrl+c/c、ctrl+d、ctrl+l、ctrl+t、ctrl+o、ctrl+r、ctrl+shift+c；Chat：escape、shift+tab、meta+p、enter、up/down；Scroll：pageup/pagedown/ctrl+home/ctrl+end；Task：ctrl+b；Transcript：ctrl+e、escape、q；HistorySearch：ctrl+r、escape/tab、ctrl+c、enter）；`parseKeystroke`/`parseChord` 支持修饰键别名（ctrl/control、alt/opt/option、shift、meta、cmd/command/super/win、esc/return/space/方向键）与空格分隔的多键和弦；用户配置 `~/.mogong/keybindings.json`（数组块 `{context, bindings}`，值为动作或 `null` 解绑）追加在默认配置后、同和弦后出现者生效；`ctrl+c`/`ctrl+d` 为保留键不可重绑；未知上下文/动作、非法和弦、非法 JSON 会忽略并产生 `warnings`；`KeybindingResolver` 支持和弦前缀（`chord_started`）与取消、`shortcut(action, context, fallback)` 取用户覆盖后的显示文本。落地动作：Shift+Tab `chat:cycleMode` 调 `runtime.cyclePermissionMode()`（`permissions/engine.ts` 的 `nextPermissionMode`：`default → acceptEdits → plan → default`，跳过 bypassPermissions）并刷新状态栏 + 提示；Alt+P `chat:modelPicker` 打开模型选择器；Ctrl+R `history:search` 在 InputBox 打开增量历史搜索（`historyMatches` 不区分大小写、最新在前；`(反向搜索)\`query\': match` 标题行，`historySearch:next/accept/cancel/execute`分别对应循环/接受/恢复原输入/执行）；Ctrl+T`app:toggleTodos`在`buildDisplayItems`前过滤`todos`条目；Ctrl+L`app:redraw`写`ESC[2J ESC[3J ESC[H`并在`StatusBar`注入随`redrawNonce`奇偶变化的零宽`ESC[0m`强制 Ink 重画整帧；Ctrl+Shift+C`selection:copy`仅复制选区；Ctrl+B`task:background`；`runInBackgroundHint()` 在 tmux（`TMUX`环境变量）内显示`ctrl+b ctrl+b (twice)`。InputBox 的 `useInput`在`active || busy` 时激活（忙碌时仅响应 Esc/Ctrl+C 中断，修复运行中 Esc/Ctrl+C 无法中断的问题），历史搜索状态与选区状态（`selectionActive`）参与 Esc 的优先级判定（有选区先清除选区，不退出明细）；界面提示动态读取用户键位：`expandHint()`按`app:toggleTranscript`显示`(ctrl+o 展开)` 的自定义键，`runInBackgroundHint()`/`components/design-system/KeyboardShortcutHint.tsx`按`task:background` 显示转后台提示
+- 运行中实时状态行（`RunningStatus`，`components/Spinner/SpinnerAnimationRow.tsx` + `SpinnerGlyph.tsx` + `verbs.ts`）：忙碌时在输入框上方显示单行：动画 spinner + 旋转动词（中：思考中 / 酝酿中 / …；英：Thinking / Pondering / Metamorphosing / …，按已用时每 3 秒切换）+ `(Ns · ↓ N tokens · thought for Ns)`：本回合已用时、输出 token = 本回合已完成消息的 `usage.outputTokens` 累计 + 当前流式增量的 `estimateTextTokens()` 估算、思考用时 = 首个 `thinking_delta` 到思考结束的时长（≥1 秒才显示）。状态栏保留 `esc 中断` / `esc to interrupt` 提示；`RUNNING_STATUS_ROWS` 计入布局行数
+- Bash 工具展示：`tool_start` 从 Bash 输入提取 `description` / `command` 并记录 `startedAt`（按 tool_use id 记录，兼容并行调用）；有 `description` 时工具标题为 `● <description>`（完成态带耗时 / 已拒绝后缀），否则沿用 `● Bash(command)` / `名称(摘要)`；运行中标题追加已用时 `· 4m 19s`（≥1 秒，`formatElapsedSeconds` 分钟与秒之间带空格），带 description 的 Bash 在标题下显示多行命令预览（`liveBashCommandLines`：首行 `  ⎿  $ cmd`，续行缩进 5 列，最多 5 行，超行或超宽时按列宽截断并在末行追加 `… (用时)`）；完成态输出经 `cleanToolOutput()` 清理后显示结果预览。`itemPlainLines()` / `liveRows()` 同步镜像该展示供选区/复制与布局使用
+- Tip 提示行（`TipLine`）：输入框上方（运行状态行下方）显示一行弱化的轮换提示（`提示：...` / `Tip: ...`，共 5 条，每 15 秒切换；审批框或模型选择器显示时隐藏，`TIP_ROWS` 计入布局行数）
 - 事件 → 界面映射：
 
-| AgentEvent | UI 行为 |
-|---|---|
-| `text_delta` / `thinking_delta` | 追加到动态区流式缓冲；驱动实时状态的 token 估算 / 思考计时 |
-| `message` | 完整 assistant 消息推入转录区，清空流式缓冲；刷新用量；把 `usage.outputTokens` 计入本回合累计 |
-| `tool_start` | 动态区显示运行中工具块（带 description 的 Bash 为 `● description` + `  ⎿ $ command`，否则 `● Tool(summary)`），按 tool_use id 记录 |
-| `tool_end` | 工具条目推入转录区（同标题形式 + 耗时 + 结果预览）；刷新状态栏 |
-| `todos` | 待办列表条目推入转录区 |
-| `compact` | 系统通知条目 |
-| `notice` | 系统通知条目（info / warn / error） |
-| `done` | 结束运行态，输入框恢复 |
+| AgentEvent                      | UI 行为                                                                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `text_delta` / `thinking_delta` | 追加到动态区流式缓冲；驱动实时状态的 token 估算 / 思考计时                                                                         |
+| `message`                       | 完整 assistant 消息推入转录区，清空流式缓冲；刷新用量；把 `usage.outputTokens` 计入本回合累计                                      |
+| `tool_start`                    | 动态区显示运行中工具块（带 description 的 Bash 为 `● description` + `  ⎿ $ command`，否则 `● Tool(summary)`），按 tool_use id 记录 |
+| `tool_end`                      | 工具条目推入转录区（同标题形式 + 耗时 + 结果预览）；刷新状态栏                                                                     |
+| `todos`                         | 待办列表条目推入转录区                                                                                                             |
+| `compact`                       | 系统通知条目                                                                                                                       |
+| `notice`                        | 系统通知条目（info / warn / error）                                                                                                |
+| `done`                          | 结束运行态，输入框恢复                                                                                                             |
 
 - 流式节流：`text_delta` / `thinking_delta` 先累积到缓冲，约 40ms 合并刷新一次（`message` 事件到达时取完整消息并丢弃未刷新缓冲），避免逐 token 重绘
 - 审批：`Approver` 回调通过 React 状态弹出审批框并返回 Promise；审批框激活时主输入框 `isActive: false`
-- 输入：受控 atom 缓冲（`ui/input-buffer.ts`：普通 `char` atom + 折叠粘贴的 `paste` atom）与光标；方向键、Backspace/Delete（粘贴占位符整体删除）、上下历史、Enter 提交并把粘贴占位符展开为完整文本；`Tab` 补全 slash 命令（唯一匹配补全、多匹配补公共前缀）；行尾 `\` + Enter 换行（多行输入）；运行中 Esc/Ctrl+C 调 `runtime.abort()`
+- 输入：受控 atom 缓冲（`ui/input-buffer.ts`：普通 `char` atom + 折叠粘贴的 `paste` atom）与光标；方向键、Backspace/Delete（粘贴占位符整体删除）、上下历史、Enter 提交并把粘贴占位符展开为完整文本；`Tab` 补全 slash 命令（唯一匹配补全、多匹配补公共前缀）；`Ctrl+V` 读取系统剪贴板文本（`readClipboardText`：`wl-paste` / `xclip` / `xsel` / `pbpaste` / PowerShell `Get-Clipboard`）并走同一粘贴路径插入（多行文本折叠为占位符），即 Ctrl+V 文本回退；行尾 `\` + Enter 换行（多行输入）；运行中 Esc/Ctrl+C 调 `runtime.abort()`
 - 粘贴：`runTui` 开启 bracketed paste（DECSET 2004，退出时恢复），终端会把粘贴内容用 `ESC[200~ … ESC[201~` 包裹；多行或超过 1000 字符的粘贴折叠为单个占位符 atom `[粘贴文本 #1 +N 行]` / `[Pasted text #1 +N lines]`（末尾换行不计入行数），不再自动提交；短单行粘贴直接内联插入；不支持 bracketed paste 的终端回退为“含换行的数据块按多行粘贴处理”（不自动提交），但单行且以 `\r` 结尾的数据块视为“快速输入 + Enter”（插入并提交）；粘贴过程中按 Ctrl+C 取消本次粘贴
 
 ### 5.10.2 Headless 模式（`ui/print.ts`）
@@ -710,13 +743,13 @@ mogong [options] [prompt]
   "model": "deepseek-flash",
   "providers": {
     "deepseek": { "apiKeyEnv": "DEEPSEEK_API_KEY" },
-    "kimi":     { "apiKeyEnv": "MOONSHOT_API_KEY" },
-    "ollama":   { "model": "qwen3-coder:30b", "contextWindow": 32768, "streamUsage": false }
+    "kimi": { "apiKeyEnv": "MOONSHOT_API_KEY" },
+    "ollama": { "model": "qwen3-coder:30b", "contextWindow": 32768, "streamUsage": false }
   },
   "permissions": {
     "defaultMode": "default",
     "allow": ["Bash(git status:*)", "Bash(git diff:*)", "Bash(npm test:*)"],
-    "deny":  ["Bash(git push --force:*)"]
+    "deny": ["Bash(git push --force:*)"]
   },
   "hooks": {
     "PostToolUse": [
@@ -771,8 +804,10 @@ mogong/
 │   │   ├── types.ts               Tool/ToolContext/defineTool/ToolRegistry
 │   │   ├── paths.ts               glob 匹配、目录遍历、路径解析（Windows 大小写不敏感）
 │   │   ├── file-state.ts          读取状态与陈旧检测
-│   │   ├── read.ts write.ts edit.ts bash.ts glob.ts grep.ts todo.ts task.ts webfetch.ts websearch.ts
+│   │   ├── BashTool/ ReadTool/ WriteTool/ EditTool/ GlobTool/ GrepTool/ TodoWriteTool/ TaskTool/ WebFetchTool/ WebSearchTool/
+│   │   │                         各工具目录（index.ts 工具定义；旧扁平文件保留 re-export 兼容）
 │   │   └── index.ts               builtinTools
+│   ├── tasks/background.ts        后台 Bash 任务管理（BackgroundTaskManager）
 │   ├── permissions/
 │   │   ├── rules.ts               规则解析与匹配
 │   │   └── engine.ts              PermissionEngine、模式、危险命令表
@@ -791,12 +826,27 @@ mogong/
 │   ├── commands/registry.ts       slash 命令与自定义命令
 │   ├── session/store.ts
 │   ├── ui/
-│   │   ├── app.tsx                Ink TUI 主应用
-│   │   ├── components.tsx         渲染组件 / 输入框 / 审批框 / 状态栏
-│   │   ├── input-buffer.ts        输入 atom：字符与折叠的粘贴占位符
-│   │   ├── scroll.ts              转录滚动布局 + SGR 鼠标解析
-│   │   ├── selection.ts           文本选区单元格 / 区间 / 高亮片段
-│   │   └── print.ts                headless 运行器
+│   │   ├── app.tsx                Ink TUI 编排层（事件循环 + 状态编排）
+│   │   ├── components.tsx         兼容 barrel（re-export 组件与纯函数）
+│   │   ├── layout.ts              wrapLines / inputRows / wrapToLines
+│   │   ├── message-format.ts      消息摘要/格式化/折叠/展开判定纯函数
+│   │   ├── types/message.ts       TranscriptItem / LiveState / ApprovalState 等消息类型
+│   │   ├── components/
+│   │   │   ├── messages/          AssistantTextMessage/AssistantThinkingMessage/AssistantToolUseMessage/
+│   │   │   │                      TurnSummaryMessage/BackgroundNotificationMessage/TurnDurationMessage/
+│   │   │   │                      UserPromptMessage/SystemMessage/TodoMessage/BannerMessage + Messages
+│   │   │   ├── MarkdownView.tsx   Markdown 渲染组件
+│   │   │   ├── PromptInput/       PromptInput(InputBox)、PromptInputFooter、HistorySearchInput、PromptInputFooterSuggestions、inputBuffer/inputPaste、historySearch、usePromptInputBuffer/useInputHistory/useHistorySearch/usePromptSuggestions/usePromptPaste/usePromptInputPlaceholder
+│   │   │   ├── Spinner/           SpinnerGlyph、SpinnerAnimationRow、verbs
+│   │   │   ├── shell/             运行中 Bash 命令预览（bashLive、BashCommandPreview）
+│   │   │   ├── transcript/        TranscriptViewport、SelectionHighlight、rows 行高估算
+│   │   │   ├── LiveView.tsx ApprovalPrompt.tsx ModelPicker.tsx StatusBar.tsx TipLine.tsx JumpToBottomHint.tsx
+│   │   ├── hooks/                 useTranscriptViewport、useTextSelection、useCopyOnSelect、useExpansionState、useKeybindings
+│   │   ├── ink/                   scrollBox（滚动布局 + overscan + SGR 鼠标解析）、selection（选区状态机）、components/ScrollBox.tsx
+│   │   ├── keybindings/           types、parser、resolver、validate、schema、defaultBindings、loadUserBindings、shortcutFormat、useShortcutDisplay
+│   │   ├── toolResults/           ToolResultMessage、BashToolResultMessage、GenericToolResultMessage、ToolResultLines
+│   │   ├── design-system/         KeyboardShortcutHint
+│   │   └── print.ts               headless 运行器
 │   └── utils/ diff.ts frontmatter.ts clipboard.ts  行级 diff；frontmatter 解析；剪贴板（原生 / tmux / OSC 52）
 ├── scripts/ provider-smoke.ts demo-cast.ts  真实端点冒烟；生成 asciinema .cast 演示
 └── tests/                         vitest 用例（unit + MockProvider 集成 + MCP / SSE / OAuth fixture + CLI 冒烟）
@@ -804,30 +854,30 @@ mogong/
 
 ## 5.13 测试策略（vitest）
 
-| 层 | 测试内容 | 手段 |
-|---|---|---|
-| 单元 | 权限规则解析/匹配、判定顺序与模式 | 纯函数断言 |
-| 单元 | settings 分层合并、provider/model 解析与预设合并 | 临时目录 + 假 env |
-| 单元 | SSE 解析（多行 data、CRLF、注释、UTF-8 跨块、无尾空行） | 构造 `ReadableStream` |
-| 单元 | OpenAI 兼容适配器：请求体映射、分片 tool_calls 拼装、reasoning 字段、usage、非法 JSON、重试与错误映射 | 注入假 `fetchFn` 返回 SSE 流 |
-| 单元 | 工具：Read/Write/Edit（唯一性、先读后改、陈旧校验）、Glob/Grep、Bash（超时、非零退出、输出截断） | 临时工作目录 |
-| 单元 | 记忆加载与 `@import`、token 估算（中英文）、micro/full compact | 临时目录 + MockProvider |
-| 单元 | SessionStore：追加、重放、compact 重置、按目录隔离与列表 | 临时 `MOGONG_HOME` |
-| 集成 | **MockProvider 驱动完整循环**：脚本化 tool_use → 真实工具落盘 → 最终文本；事件序列、会话 JSONL、用量 | AgentRuntime + 自动批准 Approver |
-| 集成 | 权限拒绝、hook 阻断（exit 2）、abort 中断（补中断结果）、`maxTurns`、压缩触发 | 同上 |
-| 集成 | 子代理 Task（explore 只读、返回报告） | MockProvider 脚本 |
-| 集成 | MCP 客户端：fixture stdio server 的 tools/list、tools/call、失败隔离 | 子进程 |
-| 集成 | 并行只读工具调度：同消息内多个只读工具并发、结果按原顺序回填；写工具串行 | 自定义 sleep 工具 + `runAgentLoop` |
-| 单元 | 原生适配器：Ollama `/api/chat`（NDJSON）、Gemini `generateContent`（SSE）的请求映射与流解析 | 假 `fetchFn` |
-| 集成 | 内建 slash 命令、自定义命令、插件命令、SessionStart/Stop hooks、Skills 索引、`/remember`、`/rewind` | 临时目录 + MockProvider |
-| 集成 | MCP Streamable HTTP：会话头、JSON 与 SSE 响应、close DELETE、resources / prompts、失败隔离 | 本地 http server fixture |
-| 集成 | MCP legacy SSE：endpoint 握手、工具 / 资源 / 提示词调用 | 本地 http server fixture（SSE 长连接） |
-| 集成 | MCP OAuth：元数据发现、动态注册、PKCE 校验、401 刷新重试、令牌落盘复用 | 本地 mock OAuth + MCP server |
-| 集成 | WebSearch：Tavily / Brave / 自定义端点请求与解析、无 Key 报错 | 假 `fetchFn` |
-| 集成 | 插件安装：本地目录 / 索引安装、列表、卸载与路径校验 | 临时目录 |
-| 集成 | ACP 服务端：initialize、session/new、session/prompt、授权握手、tool_call 更新、错误码 | PassThrough 流 + MockProvider |
-| 单元 | i18n：语言解析优先级、中英文案切换与参数替换 | 纯函数断言 |
-| 冒烟 | CLI `-p` 使用 mock provider（text/json/stream-json 输出、退出码）、`mcp` / `plugin` / `acp` / 子命令、英文帮助与配置错误 | 子进程运行 dist/cli.js |
+| 层   | 测试内容                                                                                                                 | 手段                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 单元 | 权限规则解析/匹配、判定顺序与模式                                                                                        | 纯函数断言                             |
+| 单元 | settings 分层合并、provider/model 解析与预设合并                                                                         | 临时目录 + 假 env                      |
+| 单元 | SSE 解析（多行 data、CRLF、注释、UTF-8 跨块、无尾空行）                                                                  | 构造 `ReadableStream`                  |
+| 单元 | OpenAI 兼容适配器：请求体映射、分片 tool_calls 拼装、reasoning 字段、usage、非法 JSON、重试与错误映射                    | 注入假 `fetchFn` 返回 SSE 流           |
+| 单元 | 工具：Read/Write/Edit（唯一性、先读后改、陈旧校验）、Glob/Grep、Bash（超时、非零退出、输出截断）                         | 临时工作目录                           |
+| 单元 | 记忆加载与 `@import`、token 估算（中英文）、micro/full compact                                                           | 临时目录 + MockProvider                |
+| 单元 | SessionStore：追加、重放、compact 重置、按目录隔离与列表                                                                 | 临时 `MOGONG_HOME`                     |
+| 集成 | **MockProvider 驱动完整循环**：脚本化 tool_use → 真实工具落盘 → 最终文本；事件序列、会话 JSONL、用量                     | AgentRuntime + 自动批准 Approver       |
+| 集成 | 权限拒绝、hook 阻断（exit 2）、abort 中断（补中断结果）、`maxTurns`、压缩触发                                            | 同上                                   |
+| 集成 | 子代理 Task（explore 只读、返回报告）                                                                                    | MockProvider 脚本                      |
+| 集成 | MCP 客户端：fixture stdio server 的 tools/list、tools/call、失败隔离                                                     | 子进程                                 |
+| 集成 | 并行只读工具调度：同消息内多个只读工具并发、结果按原顺序回填；写工具串行                                                 | 自定义 sleep 工具 + `runAgentLoop`     |
+| 单元 | 原生适配器：Ollama `/api/chat`（NDJSON）、Gemini `generateContent`（SSE）的请求映射与流解析                              | 假 `fetchFn`                           |
+| 集成 | 内建 slash 命令、自定义命令、插件命令、SessionStart/Stop hooks、Skills 索引、`/remember`、`/rewind`                      | 临时目录 + MockProvider                |
+| 集成 | MCP Streamable HTTP：会话头、JSON 与 SSE 响应、close DELETE、resources / prompts、失败隔离                               | 本地 http server fixture               |
+| 集成 | MCP legacy SSE：endpoint 握手、工具 / 资源 / 提示词调用                                                                  | 本地 http server fixture（SSE 长连接） |
+| 集成 | MCP OAuth：元数据发现、动态注册、PKCE 校验、401 刷新重试、令牌落盘复用                                                   | 本地 mock OAuth + MCP server           |
+| 集成 | WebSearch：Tavily / Brave / 自定义端点请求与解析、无 Key 报错                                                            | 假 `fetchFn`                           |
+| 集成 | 插件安装：本地目录 / 索引安装、列表、卸载与路径校验                                                                      | 临时目录                               |
+| 集成 | ACP 服务端：initialize、session/new、session/prompt、授权握手、tool_call 更新、错误码                                    | PassThrough 流 + MockProvider          |
+| 单元 | i18n：语言解析优先级、中英文案切换与参数替换                                                                             | 纯函数断言                             |
+| 冒烟 | CLI `-p` 使用 mock provider（text/json/stream-json 输出、退出码）、`mcp` / `plugin` / `acp` / 子命令、英文帮助与配置错误 | 子进程运行 dist/cli.js                 |
 
 原则：所有测试不访问网络、不需要真实 API Key；`MOGONG_HOME` 指向临时目录保证隔离。
 
