@@ -8,7 +8,9 @@ export function BannerMessage({ item }: { item: Extract<TranscriptItem, { kind: 
   return (
     <Box marginTop={1} flexDirection="row" alignItems="center">
       <Box flexShrink={0}>
-        <Text color="yellow">{LOGO_ART}</Text>
+        <Text bold color="cyan">
+          {LOGO_ART}
+        </Text>
       </Box>
       <Box marginLeft={2} flexDirection="column" flexShrink={1}>
         <Text>
