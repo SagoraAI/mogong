@@ -10,7 +10,7 @@ import { compactedSummaryMessage, textOf, userMessage } from '../core/messages.j
 import type { Message, Provider, Usage } from '../core/types.js';
 import { addUsage, emptyUsage } from '../core/types.js';
 import { HookRunner } from '../hooks/runner.js';
-import { type Approver, denyAllApprover, PermissionEngine } from '../permissions/engine.js';
+import { type Approver, denyAllApprover, nextPermissionMode, PermissionEngine } from '../permissions/engine.js';
 import { buildRules } from '../permissions/rules.js';
 import { type CreateProviderDeps, createProvider } from '../providers/index.js';
 import {
@@ -20,6 +20,7 @@ import {
   SessionStore,
   type SessionSummaryInfo,
 } from '../session/store.js';
+import { BackgroundTaskManager } from '../tasks/background.js';
 import { FileStateTracker } from '../tools/file-state.js';
 import {
   builtinTools,
@@ -91,6 +92,7 @@ export class AgentRuntime {
   readonly registry: ToolRegistry;
   readonly fileState = new FileStateTracker();
   readonly todos = new TodoList();
+  readonly backgroundTasks = new BackgroundTaskManager();
 
   private readonly mcpTools: Tool[];
   private readonly providerDeps?: CreateProviderDeps;
@@ -202,6 +204,18 @@ export class AgentRuntime {
     return this.abortController !== null;
   }
 
+  /** Ctrl+B：把当前前台运行的 Bash 转入后台；没有可转的命令时返回 false */
+  moveForegroundBashToBackground(): boolean {
+    return this.backgroundTasks.detachForeground();
+  }
+
+  /** Shift+Tab：在 default → acceptEdits → plan 之间循环切换权限模式 */
+  cyclePermissionMode(): PermissionMode {
+    const next = nextPermissionMode(this.permissions.mode);
+    this.permissions.setMode(next);
+    return next;
+  }
+
   contextEstimate(): ContextEstimate {
     const tokens = estimateConversationTokens(this.systemPromptText, this.historyMessages, this.registry.specs());
     return { tokens, window: this.contextWindow, ratio: this.contextWindow > 0 ? tokens / this.contextWindow : 0 };
@@ -230,6 +244,7 @@ export class AgentRuntime {
       maxTurns: this.maxTurns,
       autoCompact: this.autoCompact,
       signal,
+      background: this.backgroundTasks,
     };
   }
 
@@ -419,6 +434,7 @@ export class AgentRuntime {
       maxTurns: 30,
       autoCompact: this.autoCompact,
       signal,
+      background: this.backgroundTasks,
     };
 
     let finalText = '';

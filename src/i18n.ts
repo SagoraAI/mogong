@@ -136,6 +136,11 @@ const MESSAGES = {
   'tui.pasteMoreLines': [' +{n} 行', ' +{n} lines'],
   'tui.jumpToBottom': ['回到底部 · Ctrl+End', 'Jump to bottom · Ctrl+End'],
   'tui.copiedChars': ['已复制 {n} 字符', 'Copied {n} chars'],
+  'tui.copyHint': [
+    '拖选文本松开即复制 · Ctrl+C 复制选区 · Ctrl+V 或右键粘贴剪贴板',
+    'Drag to select and copy on release · Ctrl+C copies selection · Ctrl+V or right-click pastes clipboard',
+  ],
+  'tui.clipboardEmpty': ['剪贴板为空', 'Clipboard is empty'],
   'tui.copyFailed': ['复制失败：{error}', 'Copy failed: {error}'],
   'tui.copyTmuxHint': ['已复制 {n} 字符（tmux 缓冲区，前缀 + ] 粘贴）', 'Copied {n} chars (tmux buffer, prefix + ])'],
   'tui.jumpToBottomNew': ['{n} 条新消息 · 回到底部 · Ctrl+End', '{n} new messages · Jump to bottom · Ctrl+End'],
@@ -147,6 +152,9 @@ const MESSAGES = {
     '↑/↓ 选择 · Enter 确认 · Esc 取消 · 也可输入 /model <model> 直接切换',
     '↑/↓ select · Enter confirm · Esc cancel · or type /model <model>',
   ],
+  'tui.modeSwitched': ['权限模式：{mode}', 'Permission mode: {mode}'],
+  'tui.historySearchPrefix': ['(反向搜索) ', '(reverse-i-search) '],
+  'tui.historySearchNoMatch': ['(无匹配)', '(no matches)'],
   'tui.modelSwitched': [
     '已切换到 {provider}/{model}（上下文窗口 {window}，maxTokens {maxTokens}）。',
     'Switched to {provider}/{model} (context window {window}, maxTokens {maxTokens}).',
@@ -161,6 +169,8 @@ const MESSAGES = {
   'tui.thinking': ['思考：', 'Thinking: '],
   'tui.denied': ['已拒绝', 'denied'],
   'tui.moreLines': ['…（共 {n} 行）', '… ({n} lines)'],
+  'tui.expandHint': ['(ctrl+o 展开)', '(ctrl+o to expand)'],
+  'tui.expandHintFormat': ['({shortcut} 展开)', '({shortcut} to expand)'],
   'tui.noOutput': ['(无输出)', '(no output)'],
   'tui.approvalTitle': ['需要授权：{tool}', 'Approval required: {tool}'],
   'tui.approvalHint': [
@@ -170,10 +180,27 @@ const MESSAGES = {
   'tui.runningEsc': ['esc 中断', 'esc to interrupt'],
   'tui.runningTokens': ['↓ {n} tokens', '↓ {n} tokens'],
   'tui.runningThought': ['思考 {n}s', 'thought for {n}s'],
+  'tui.tipHelp': ['提示：输入 /help 查看命令与快捷键', 'Tip: Type /help for commands and shortcuts'],
+  'tui.tipCopy': [
+    '提示：拖选转录文本松开即复制，/copy 复制最后一条回复',
+    'Tip: Drag to select and copy transcript text; /copy copies the last reply',
+  ],
+  'tui.tipExpand': [
+    '提示：点击折叠的工具结果或按 Ctrl+O 可展开完整内容',
+    'Tip: Click collapsed tool results or press Ctrl+O to expand details',
+  ],
+  'tui.tipPaste': [
+    '提示：Ctrl+V 或右键粘贴剪贴板，多行文本会折叠为占位符',
+    'Tip: Ctrl+V or right-click pastes the clipboard; multi-line text collapses to a placeholder',
+  ],
+  'tui.tipScroll': [
+    '提示：运行中按 Esc 中断，PgUp 或滚轮查看历史',
+    'Tip: Press Esc to interrupt; PgUp or the wheel scrolls history',
+  ],
   'tui.helpHeader': ['可用命令：', 'Available commands:'],
   'tui.helpShortcuts': [
-    '快捷键：Enter 发送 · 行尾 \\ + Enter 换行 · Tab 补全命令 · 粘贴多行文本折叠为占位符、提交时展开 · 拖拽选择转录文本自动复制 · PgUp/PgDn 或滚轮滚动记录 · Ctrl+Home/Ctrl+End 顶部/底部 · Esc/Ctrl+C 中断 · 空闲时 Ctrl+C 清空输入 / 再按退出 · Ctrl+D 退出',
-    'Keys: Enter send · trailing \\ + Enter newline · Tab completes commands · multi-line paste collapses to a placeholder and expands on submit · drag to select transcript text and copy · PgUp/PgDn or wheel scrolls the transcript · Ctrl+Home/Ctrl+End top/bottom · Esc/Ctrl+C interrupt · idle Ctrl+C clears input / again exits · Ctrl+D exits',
+    '快捷键：Enter 发送 · 行尾 \\ + Enter 换行 · Tab 补全命令 · Shift+Tab 切换权限模式 · Alt+P 模型选择 · Ctrl+R 历史搜索 · Ctrl+T 显示/隐藏待办 · Ctrl+L 重绘 · 粘贴多行文本折叠为占位符、提交时展开 · 点击折叠的工具结果/思考文本可展开或收起 · Ctrl+O 折叠/明细视图 · 明细中 Ctrl+E 切换全部展开/预览、Esc/q 退出 · 拖拽选择转录文本自动复制 · Ctrl+C / Ctrl+Shift+C 复制选区 · Ctrl+V 粘贴剪贴板 · PgUp/PgDn 或滚轮滚动记录 · Ctrl+Home/Ctrl+End 顶部/底部 · Esc/Ctrl+C 中断 · 空闲时 Ctrl+C 清空输入 / 再按退出 · Ctrl+D 退出 · 键位可在 ~/.mogong/keybindings.json 自定义',
+    'Keys: Enter send · trailing \\ + Enter newline · Tab completes commands · Shift+Tab cycles permission mode · Alt+P model picker · Ctrl+R history search · Ctrl+T show/hide todos · Ctrl+L redraw · multi-line paste collapses to a placeholder and expands on submit · click a collapsed tool result/thinking text to expand or collapse it · Ctrl+O toggles condensed/detailed view · in detailed view Ctrl+E toggles expand-all/preview and Esc/q exits · drag to select transcript text and copy · Ctrl+C / Ctrl+Shift+C copies selection · Ctrl+V pastes clipboard · PgUp/PgDn or wheel scrolls the transcript · Ctrl+Home/Ctrl+End top/bottom · Esc/Ctrl+C interrupt · idle Ctrl+C clears input / again exits · Ctrl+D exits · customize keys in ~/.mogong/keybindings.json',
   ],
   'tui.customSuffix': ['（{kind}自定义）', ' ({kind} custom)'],
   'tui.kindProject': ['项目', 'project'],

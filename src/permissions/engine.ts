@@ -17,6 +17,15 @@ export interface PermissionRequest {
 
 export type DecisionBehavior = 'allow' | 'deny' | 'ask';
 
+/** Shift+Tab 循环切换的权限模式（不含 bypassPermissions，避免误入跳过审批的危险模式） */
+export const MODE_CYCLE: PermissionMode[] = ['default', 'acceptEdits', 'plan'];
+
+export function nextPermissionMode(mode: PermissionMode): PermissionMode {
+  const idx = MODE_CYCLE.indexOf(mode);
+  if (idx === -1) return 'default';
+  return MODE_CYCLE[(idx + 1) % MODE_CYCLE.length]!;
+}
+
 export interface Decision {
   behavior: DecisionBehavior;
   reason: string;

@@ -69,7 +69,8 @@ export function copyToClipboard(text: string, deps: ClipboardDeps = {}): Clipboa
       if (run('clip', [], text)) return { method: 'native' };
     } else if (platform === 'linux') {
       const nativeTools: Array<[string, string[]]> = [];
-      if (env.WAYLAND_DISPLAY && hasCommand('wl-copy', env)) nativeTools.push(['wl-copy', []]);
+      // wl-copy 在无 Wayland 时也会快速失败，因此只要可用就优先尝试（WAYLAND_DISPLAY 可能未导出）
+      if (hasCommand('wl-copy', env)) nativeTools.push(['wl-copy', []]);
       if (env.DISPLAY && hasCommand('xclip', env)) nativeTools.push(['xclip', ['-selection', 'clipboard']]);
       if (env.DISPLAY && hasCommand('xsel', env)) nativeTools.push(['xsel', ['--clipboard', '--input']]);
       for (const [cmd, args] of nativeTools) {
@@ -92,4 +93,49 @@ export function copyToClipboard(text: string, deps: ClipboardDeps = {}): Clipboa
     write(seq);
   }
   return { method: 'osc52' };
+}
+
+export interface ClipboardReadDeps {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  /** 运行读取命令并返回 stdout；失败返回 undefined */
+  run?: (cmd: string, args: string[]) => string | undefined;
+  /** 判断 PATH 中是否存在可执行文件 */
+  hasCommand?: (cmd: string, env: NodeJS.ProcessEnv) => boolean;
+}
+
+function defaultRunRead(cmd: string, args: string[]): string | undefined {
+  const result = spawnSync(cmd, args, {
+    timeout: 2000,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (result.status !== 0 || typeof result.stdout !== 'string') return undefined;
+  return result.stdout;
+}
+
+/**
+ * 读取系统剪贴板文本（Ctrl+V 粘贴用）。
+ * 优先本机工具：macOS pbpaste、Windows powershell Get-Clipboard、Linux wl-paste / xclip / xsel。
+ */
+export function readClipboardText(deps: ClipboardReadDeps = {}): string | undefined {
+  const env = deps.env ?? process.env;
+  const platform = deps.platform ?? process.platform;
+  const run = deps.run ?? defaultRunRead;
+  const hasCommand = deps.hasCommand ?? defaultHasCommand;
+  const attempts: Array<[string, string[]]> = [];
+  if (platform === 'darwin') {
+    if (hasCommand('pbpaste', env)) attempts.push(['pbpaste', []]);
+  } else if (platform === 'win32') {
+    attempts.push(['powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw']]);
+  } else if (platform === 'linux') {
+    if (hasCommand('wl-paste', env)) attempts.push(['wl-paste', ['--no-newline']]);
+    if (env.DISPLAY && hasCommand('xclip', env)) attempts.push(['xclip', ['-selection', 'clipboard', '-o']]);
+    if (env.DISPLAY && hasCommand('xsel', env)) attempts.push(['xsel', ['--clipboard', '--output']]);
+  }
+  for (const [cmd, args] of attempts) {
+    const out = run(cmd, args);
+    if (out !== undefined) return out.replace(/\r?\n$|\r$/, '');
+  }
+  return undefined;
 }

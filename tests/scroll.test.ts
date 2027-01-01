@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { computeScrollLayout, parseSgrMouse, visibleItemRange } from '../src/ui/scroll.js';
+import {
+  computeScrollLayout,
+  OVERSCAN_ROWS,
+  parseSgrMouse,
+  virtualItemRange,
+  visibleItemRange,
+} from '../src/ui/scroll.js';
 
 describe('转录滚动视口', () => {
   it('parseSgrMouse 解析滚轮/点击/释放与修饰键', () => {
@@ -18,6 +24,9 @@ describe('转录滚动视口', () => {
       leftRelease: true,
       action: 'release',
     });
+    // 右键按下（button 2）
+    expect(parseSgrMouse('[<2;10;5M')).toMatchObject({ rightPress: true, leftPress: false, leftDrag: false });
+    expect(parseSgrMouse('[<0;10;5M')).toMatchObject({ rightPress: false });
     // 按住左键拖动（motion 位 32）
     expect(parseSgrMouse('[<32;12;7M')).toMatchObject({
       x: 12,
@@ -74,6 +83,18 @@ describe('转录滚动视口', () => {
       effectiveFollow: true,
       effectiveScrollTop: 0,
     });
+  });
+
+  it('virtualItemRange 加入上下 overscan 窗口，innerOffset 仍相对 scrollTop 对齐', () => {
+    const rows = [4, 3, 5, 2];
+    // overscan=0 时等价于 visibleItemRange
+    expect(virtualItemRange(rows, 5, 5, 0)).toEqual({ first: 1, last: 3, innerOffset: 1 });
+    // 加上 overscan 会多渲染窗口上方/下方的 item，innerOffset 为渲染首项到 scrollTop 的距离
+    expect(virtualItemRange(rows, 5, 5, 4)).toEqual({ first: 0, last: 4, innerOffset: 5 });
+    expect(virtualItemRange([10, 10, 10, 10], 12, 5, 3)).toEqual({ first: 0, last: 2, innerOffset: 12 });
+    expect(OVERSCAN_ROWS).toBe(80);
+    expect(virtualItemRange(rows, 0, 0)).toEqual({ first: 4, last: 4, innerOffset: 0 });
+    expect(virtualItemRange([], 0, 5)).toEqual({ first: 0, last: 0, innerOffset: 0 });
   });
 
   it('visibleItemRange 找可见 item 区间与顶部裁剪量', () => {

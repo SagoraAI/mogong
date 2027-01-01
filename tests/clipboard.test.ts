@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { type ClipboardDeps, copyToClipboard } from '../src/utils/clipboard.js';
+import {
+  type ClipboardDeps,
+  type ClipboardReadDeps,
+  copyToClipboard,
+  readClipboardText,
+} from '../src/utils/clipboard.js';
 
 interface Harness {
   deps: ClipboardDeps;
@@ -45,6 +50,11 @@ describe('copyToClipboard', () => {
     expect(copyToClipboard('y', h2.deps)).toEqual({ method: 'native' });
     expect(h2.runs.map((r) => r.cmd)).toEqual(['xclip', 'xsel']);
     expect(h2.runs[1]).toEqual({ cmd: 'xsel', args: ['--clipboard', '--input'], input: 'y' });
+
+    // 未导出 WAYLAND_DISPLAY 时也优先尝试 wl-copy，失败再回退 xclip
+    const h3 = harness({ env: { PATH: '/usr/bin', DISPLAY: ':0' } }, ['wl-copy', 'xclip'], (cmd) => cmd !== 'wl-copy');
+    expect(copyToClipboard('z', h3.deps)).toEqual({ method: 'native' });
+    expect(h3.runs.map((r) => r.cmd)).toEqual(['wl-copy', 'xclip']);
   });
 
   it('SSH 会话跳过本机工具，回退 OSC 52', () => {
@@ -71,5 +81,45 @@ describe('copyToClipboard', () => {
     const h = harness({ env: { PATH: '/usr/bin', DISPLAY: ':0' } }, ['xclip'], () => false);
     expect(copyToClipboard('z', h.deps)).toEqual({ method: 'osc52' });
     expect(h.writes.length).toBe(1);
+  });
+});
+
+describe('readClipboardText', () => {
+  function readHarness(
+    over: ClipboardReadDeps = {},
+    available: string[] = [],
+    outputs: Record<string, string | undefined> = {},
+  ): { deps: ClipboardReadDeps; calls: Array<{ cmd: string; args: string[] }> } {
+    const calls: Array<{ cmd: string; args: string[] }> = [];
+    const deps: ClipboardReadDeps = {
+      env: { PATH: '/usr/bin', DISPLAY: ':0' },
+      platform: 'linux',
+      hasCommand: (cmd) => available.includes(cmd),
+      run: (cmd, args) => {
+        calls.push({ cmd, args });
+        return outputs[cmd];
+      },
+      ...over,
+    };
+    return { deps, calls };
+  }
+
+  it('Linux 优先 wl-paste，其次 xclip / xsel，并去掉末尾换行', () => {
+    const h = readHarness({}, ['wl-paste', 'xclip', 'xsel'], { 'wl-paste': 'hello\n' });
+    expect(readClipboardText(h.deps)).toBe('hello');
+    expect(h.calls[0]).toEqual({ cmd: 'wl-paste', args: ['--no-newline'] });
+
+    const h2 = readHarness({}, ['xclip', 'xsel'], { xclip: undefined, xsel: 'from-xsel' });
+    expect(readClipboardText(h2.deps)).toBe('from-xsel');
+    expect(h2.calls.map((c) => c.cmd)).toEqual(['xclip', 'xsel']);
+    expect(h2.calls[0]).toEqual({ cmd: 'xclip', args: ['-selection', 'clipboard', '-o'] });
+  });
+
+  it('无工具返回 undefined；空文本返回空串；macOS 用 pbpaste', () => {
+    expect(readClipboardText(readHarness({}, []).deps)).toBeUndefined();
+    expect(readClipboardText(readHarness({}, ['wl-paste'], { 'wl-paste': '' }).deps)).toBe('');
+    const mac = readHarness({ platform: 'darwin', env: { PATH: '/usr/bin' } }, ['pbpaste'], { pbpaste: 'mac text' });
+    expect(readClipboardText(mac.deps)).toBe('mac text');
+    expect(mac.calls).toEqual([{ cmd: 'pbpaste', args: [] }]);
   });
 });

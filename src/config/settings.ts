@@ -298,7 +298,7 @@ export function resolveApiKey(profile: ProviderProfile, env: NodeJS.ProcessEnv =
   return undefined;
 }
 
-/** 模型别名：字面量 "default" 表示“使用默认模型”（类似 Claude Code 的 model: "default"），不会作为真实模型名发给接口 */
+/** 模型别名：字面量 "default" 表示“使用默认模型”，不会作为真实模型名发给接口 */
 export const DEFAULT_MODEL_ALIAS = 'default';
 
 export function isDefaultModelAlias(model: string | undefined): boolean {
