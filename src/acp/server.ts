@@ -12,6 +12,8 @@ import { textOf } from '../core/messages.js';
 import { VERSION } from '../core/version.js';
 import { McpManager } from '../mcp/manager.js';
 import { applyPluginSettings } from '../plugins/registry.js';
+import { listSessionFiles, SessionStore } from '../session/store.js';
+import { type ClientTerminalBridge, createClientTerminalBashTool } from './terminal.js';
 
 const ACP_PROTOCOL_VERSION = 1;
 
@@ -91,6 +93,8 @@ export class AcpServer {
   >();
   private nextOutgoingId = 1;
   private closed = false;
+  /** initialize 时客户端声明的能力：terminal 为 true 时 Bash 走客户端终端 */
+  private clientTerminal = false;
   private readonly inflight = new Set<Promise<void>>();
 
   constructor(opts: AcpServerOptions = {}) {
@@ -233,10 +237,11 @@ export class AcpServer {
   private async handleRequest(method: string, params: any): Promise<unknown> {
     switch (method) {
       case 'initialize':
+        this.clientTerminal = params?.clientCapabilities?.terminal === true;
         return {
           protocolVersion: ACP_PROTOCOL_VERSION,
           agentCapabilities: {
-            loadSession: false,
+            loadSession: true,
             promptCapabilities: { image: false, audio: false, embeddedContext: false },
           },
           authMethods: [],
@@ -252,15 +257,85 @@ export class AcpServer {
         this.cancelSession(params?.sessionId);
         return null;
       case 'session/load':
-        throw Object.assign(new Error('session/load 未实现（loadSession=false）；请使用 session/new'), {
-          rpcCode: -32601,
-        });
+        return await this.loadSession(params);
       default:
         throw Object.assign(new Error(`Method not found: ${method}`), { rpcCode: -32601 });
     }
   }
 
   private async createSession(params: any): Promise<{ sessionId: string }> {
+    const id = `sess_${crypto.randomBytes(6).toString('hex')}`;
+    const session = await this.openSession(params, id);
+    this.sessions.set(id, session);
+    return { sessionId: id };
+  }
+
+  /**
+   * session/load：恢复已有会话并把历史回放给客户端（ACP 规范要求逐条发 session/update：
+   * 用户消息 user_message_chunk、助手消息 agent_message_chunk）。
+   * 会话 id 只按 <cwd> 的项目会话目录精确匹配，不接受任意文件路径。
+   */
+  private async loadSession(params: any): Promise<Record<string, never>> {
+    const sessionId = params?.sessionId;
+    if (typeof sessionId !== 'string' || !sessionId.trim()) {
+      throw Object.assign(new Error('session/load 需要 sessionId'), { rpcCode: -32602 });
+    }
+    const cwd = typeof params?.cwd === 'string' && params.cwd.trim() ? params.cwd : (this.opts.cwd ?? process.cwd());
+    let session = this.sessions.get(sessionId);
+    if (!session) {
+      const file = listSessionFiles(cwd).find((s) => s.sessionId === sessionId)?.filePath;
+      if (!file) throw Object.assign(new Error(`未找到会话：${sessionId}`), { rpcCode: -32602 });
+      session = await this.openSession(params, sessionId, SessionStore.open(file));
+      this.sessions.set(sessionId, session);
+    }
+    this.replayHistory(session);
+    return {};
+  }
+
+  private replayHistory(session: AcpSession): void {
+    for (const message of session.runtime.history) {
+      const kind =
+        message.role === 'user' ? 'user_message_chunk' : message.role === 'assistant' ? 'agent_message_chunk' : null;
+      if (!kind) continue;
+      for (const block of message.content) {
+        if (block.type !== 'text' || !block.text) continue;
+        this.sessionUpdate(session.id, { sessionUpdate: kind, content: { type: 'text', text: block.text } });
+      }
+    }
+  }
+
+  /**
+   * ACP 的 terminal/* 是一组客户端方法：把服务端要执行的命令交给编辑器终端。
+   * 这里把它们包装成 ClientTerminalBridge 供客户端终端版 Bash 工具使用。
+   */
+  private terminalBridge(): ClientTerminalBridge {
+    const request = (method: string, params: Record<string, unknown>) => this.requestClient(method, params);
+    return {
+      create: (params) =>
+        request('terminal/create', {
+          sessionId: params.sessionId,
+          command: params.command,
+          args: params.args ?? [],
+          cwd: params.cwd,
+          env: Object.entries(params.env ?? {}).map(([name, value]) => ({ name, value })),
+          outputByteLimit: params.outputByteLimit,
+        }),
+      waitForExit: (sessionId, terminalId) => request('terminal/wait_for_exit', { sessionId, terminalId }),
+      output: (sessionId, terminalId) => request('terminal/output', { sessionId, terminalId }),
+      kill: async (sessionId, terminalId) => {
+        await request('terminal/kill', { sessionId, terminalId });
+      },
+      release: async (sessionId, terminalId) => {
+        await request('terminal/release', { sessionId, terminalId });
+      },
+    };
+  }
+
+  /**
+   * 建会话（runtime + MCP + 授权回调）。`id` 同时作为磁盘会话 id，
+   * 这样 session/load 能按 id 找回来；`existing` 传入已打开的存储用于恢复会话。
+   */
+  private async openSession(params: any, id: string, existing?: SessionStore): Promise<AcpSession> {
     const cwd = typeof params?.cwd === 'string' && params.cwd.trim() ? params.cwd : (this.opts.cwd ?? process.cwd());
     const loaded = loadSettingsWithInfo(cwd, this.env);
     let settings = applyPluginSettings(loaded.settings, cwd);
@@ -271,14 +346,17 @@ export class AcpServer {
     const resolved = resolveModelConfig(settings, { provider: this.opts.provider, model: this.opts.model }, this.env);
     const { manager, warnings } = await McpManager.start(settings.mcpServers ?? {}, cwd);
     for (const w of warnings) this.log(w);
-    const id = `sess_${crypto.randomBytes(6).toString('hex')}`;
     const permissionMode = this.opts.permissionMode ?? settings.permissions?.defaultMode ?? 'default';
+    const store = existing ?? SessionStore.create(cwd, resolved.providerName, resolved.model, id);
+    const toolOverrides = this.clientTerminal ? [createClientTerminalBashTool(this.terminalBridge(), id)] : undefined;
     const runtime = new AgentRuntime({
       cwd,
       settings,
       resolved,
       mcpTools: manager.tools,
+      toolOverrides,
       permissionMode,
+      session: store,
     });
     const session: AcpSession = { id, cwd, runtime, manager, busy: false };
     runtime.approver = async (req) => {
@@ -310,8 +388,7 @@ export class AcpServer {
         return { approved: false, reason: errorMessage(err) };
       }
     };
-    this.sessions.set(id, session);
-    return { sessionId: id };
+    return session;
   }
 
   private cancelSession(sessionId: string): void {

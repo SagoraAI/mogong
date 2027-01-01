@@ -41,6 +41,17 @@ import {
 } from './context.js';
 import { type AgentEvent, type LoopConfig, runAgentLoop, type SubagentRunner } from './loop.js';
 
+/** 用覆盖项按名字替换同名的内置工具；名字不冲突的覆盖项追加在后面 */
+function mergeToolOverrides(base: Tool[], overrides?: Tool[]): Tool[] {
+  if (!overrides || overrides.length === 0) return base;
+  const byName = new Map(overrides.map((t) => [t.name, t]));
+  const merged = base.map((t) => byName.get(t.name) ?? t);
+  for (const t of overrides) {
+    if (!base.some((b) => b.name === t.name)) merged.push(t);
+  }
+  return merged;
+}
+
 export interface RuntimeOptions {
   cwd: string;
   settings: Settings;
@@ -49,6 +60,8 @@ export interface RuntimeOptions {
   approver?: Approver;
   session?: SessionStore;
   mcpTools?: Tool[];
+  /** 按名称覆盖内置工具（如 ACP 把 Bash 换成走客户端终端的版本） */
+  toolOverrides?: Tool[];
   permissionMode?: PermissionMode;
   extraAllowRules?: string[];
   extraDenyRules?: string[];
@@ -95,6 +108,8 @@ export class AgentRuntime {
   readonly backgroundTasks = new BackgroundTaskManager();
 
   private readonly mcpTools: Tool[];
+  /** 内置工具（已应用 toolOverrides） */
+  private readonly baseTools: Tool[];
   private readonly providerDeps?: CreateProviderDeps;
   private readonly maxTurns: number;
   private readonly autoCompact: boolean;
@@ -119,7 +134,8 @@ export class AgentRuntime {
     this.providerDeps = opts.providerDeps;
     this.provider = opts.provider ?? createProvider(this.providerName, this.profile, this.providerDeps);
     this.mcpTools = opts.mcpTools ?? [];
-    this.registry = new ToolRegistry([...builtinTools, ...this.mcpTools]);
+    this.baseTools = mergeToolOverrides(builtinTools, opts.toolOverrides);
+    this.registry = new ToolRegistry([...this.baseTools, ...this.mcpTools]);
 
     const settingsRules = buildRules({
       allow: opts.settings.permissions?.allow,
@@ -402,8 +418,8 @@ export class AgentRuntime {
     }
     const isExplore = req.subagentType === 'explore';
     const tools: Tool[] = isExplore
-      ? builtinTools.filter((t) => EXPLORE_TOOL_NAMES.includes(t.name))
-      : [...builtinTools.filter((t) => t.name !== 'Task'), ...this.mcpTools];
+      ? this.baseTools.filter((t) => EXPLORE_TOOL_NAMES.includes(t.name))
+      : [...this.baseTools.filter((t) => t.name !== 'Task'), ...this.mcpTools];
     const registry = new ToolRegistry(tools);
     const system = buildSubagentSystemPrompt({
       cwd: this.cwd,

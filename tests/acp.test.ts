@@ -4,6 +4,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AcpServer } from '../src/acp/server.js';
+import { projectSessionsDir } from '../src/session/store.js';
 
 interface Harness {
   server: AcpServer;
@@ -11,6 +12,8 @@ interface Harness {
   messages: any[];
   send: (msg: unknown) => void;
   waitFor: (pred: (msg: any) => boolean, count?: number, timeoutMs?: number) => Promise<any>;
+  /** 等客户端请求 `id` 的响应（带 result/error）；服务端也会用相同数字 id 向客户端发请求，需按方向区分 */
+  waitResponse: (id: number, timeoutMs?: number) => Promise<any>;
   end: () => Promise<number>;
 }
 
@@ -46,28 +49,30 @@ function startHarness(cwd: string, home: string): Harness {
     }
   });
   const runPromise = server.run();
+  const waitFor: Harness['waitFor'] = (pred, count = 1, timeoutMs = 8000) => {
+    const existing = messages.filter(pred);
+    if (existing.length >= count) return Promise.resolve(existing[count - 1]);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`等待消息超时；已收到：${JSON.stringify(messages).slice(0, 2000)}`));
+      }, timeoutMs);
+      waiters.push({
+        pred,
+        count,
+        resolve: (m) => {
+          clearTimeout(timer);
+          resolve(m);
+        },
+      });
+    });
+  };
   return {
     server,
     runPromise,
     messages,
     send: (msg) => input.write(`${JSON.stringify(msg)}\n`),
-    waitFor: (pred, count = 1, timeoutMs = 8000) => {
-      const existing = messages.filter(pred);
-      if (existing.length >= count) return Promise.resolve(existing[count - 1]);
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          reject(new Error(`等待消息超时；已收到：${JSON.stringify(messages).slice(0, 2000)}`));
-        }, timeoutMs);
-        waiters.push({
-          pred,
-          count,
-          resolve: (m) => {
-            clearTimeout(timer);
-            resolve(m);
-          },
-        });
-      });
-    },
+    waitFor,
+    waitResponse: (id, timeoutMs = 8000) => waitFor((m) => m.id === id && m.method === undefined, 1, timeoutMs),
     end: async () => {
       input.end();
       return await runPromise;
@@ -128,13 +133,13 @@ describe('ACP 服务端（stdio JSON-RPC）', () => {
       method: 'initialize',
       params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'test-client', version: '0.1' } },
     });
-    const init = await h.waitFor((m) => m.id === 1);
+    const init = await h.waitResponse(1);
     expect(init.result.protocolVersion).toBe(1);
-    expect(init.result.agentCapabilities.loadSession).toBe(false);
+    expect(init.result.agentCapabilities.loadSession).toBe(true);
     expect(init.result.agentInfo).toMatchObject({ name: 'mogong' });
 
     h.send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd, mcpServers: [] } });
-    const created = await h.waitFor((m) => m.id === 2);
+    const created = await h.waitResponse(2);
     const sessionId: string = created.result.sessionId;
     expect(sessionId).toMatch(/^sess_/);
 
@@ -156,7 +161,7 @@ describe('ACP 服务端（stdio JSON-RPC）', () => {
       result: { outcome: { outcome: 'selected', optionId: 'allow_once' } },
     });
 
-    const done = await h.waitFor((m) => m.id === 3);
+    const done = await h.waitResponse(3);
     expect(done.result).toEqual({ stopReason: 'end_turn' });
     expect(fs.readFileSync(path.join(cwd, 'acp-out.txt'), 'utf8')).toBe('hello from acp');
 
@@ -176,15 +181,18 @@ describe('ACP 服务端（stdio JSON-RPC）', () => {
       method: 'session/prompt',
       params: { sessionId: 'nope', prompt: [{ type: 'text', text: 'x' }] },
     });
-    const err1 = await h.waitFor((m) => m.id === 4);
+    const err1 = await h.waitResponse(4);
     expect(err1.error.code).toBe(-32602);
     h.send({ jsonrpc: '2.0', id: 5, method: 'session/prompt', params: { sessionId, prompt: [] } });
-    const err2 = await h.waitFor((m) => m.id === 5);
+    const err2 = await h.waitResponse(5);
     expect(err2.error.code).toBe(-32602);
 
     h.send({ jsonrpc: '2.0', id: 6, method: 'no/such/method', params: {} });
-    const err3 = await h.waitFor((m) => m.id === 6);
+    const err3 = await h.waitResponse(6);
     expect(err3.error.code).toBe(-32601);
+
+    // 客户端未声明 terminal 能力：服务端不会调用 terminal/* 客户端方法
+    expect(h.messages.some((m) => typeof m.method === 'string' && m.method.startsWith('terminal/'))).toBe(false);
 
     expect(await h.end()).toBe(0);
   });
@@ -199,19 +207,208 @@ describe('ACP 服务端（stdio JSON-RPC）', () => {
     const h = startHarness(cwd, home);
 
     h.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1 } });
-    await h.waitFor((m) => m.id === 1);
+    await h.waitResponse(1);
     h.send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd, mcpServers: [] } });
-    const sessionId = (await h.waitFor((m) => m.id === 2)).result.sessionId;
+    const sessionId = (await h.waitResponse(2)).result.sessionId;
     h.send({
       jsonrpc: '2.0',
       id: 3,
       method: 'session/prompt',
       params: { sessionId, prompt: [{ type: 'text', text: '写文件' }] },
     });
-    const done = await h.waitFor((m) => m.id === 3);
+    const done = await h.waitResponse(3);
     expect(done.result).toEqual({ stopReason: 'end_turn' });
     expect(fs.readFileSync(path.join(cwd, 'auto.txt'), 'utf8')).toBe('auto written');
     expect(h.messages.some((m) => m.method === 'session/request_permission')).toBe(false);
     expect(await h.end()).toBe(0);
+  });
+
+  it('客户端声明 terminal 能力时，Bash 通过客户端终端（terminal/*）执行', async () => {
+    const { cwd, home } = writeMockProject(tmpRoot, [
+      { toolUse: [{ name: 'Bash', input: { command: 'echo hello-acp' } }] },
+      { text: '跑完了' },
+    ]);
+    process.env.MOGONG_HOME = home;
+    const h = startHarness(cwd, home);
+
+    h.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: 1, clientCapabilities: { terminal: true } },
+    });
+    await h.waitResponse(1);
+    h.send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd, mcpServers: [] } });
+    const sessionId: string = (await h.waitResponse(2)).result.sessionId;
+    h.send({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'session/prompt',
+      params: { sessionId, prompt: [{ type: 'text', text: '跑个命令' }] },
+    });
+
+    const perm = await h.waitFor((m) => m.method === 'session/request_permission');
+    h.send({ jsonrpc: '2.0', id: perm.id, result: { outcome: { outcome: 'selected', optionId: 'allow_once' } } });
+
+    // terminal/create：命令按平台外壳包装（POSIX: bash -c）
+    const create = await h.waitFor((m) => m.method === 'terminal/create');
+    expect(create.params.sessionId).toBe(sessionId);
+    expect(create.params.cwd).toBe(cwd);
+    if (process.platform === 'win32') {
+      expect(create.params.command).toMatch(/cmd/i);
+      expect(create.params.args.slice(-2)).toEqual(['/c', 'echo hello-acp']);
+    } else {
+      expect(create.params.command).toBe('/bin/bash');
+      expect(create.params.args).toEqual(['-c', 'echo hello-acp']);
+    }
+    expect(create.params.env.some((e: any) => e.name === 'MOGONG_SESSION_ID' && e.value === sessionId)).toBe(true);
+    h.send({ jsonrpc: '2.0', id: create.id, result: { terminalId: 'term-1' } });
+
+    const wait = await h.waitFor((m) => m.method === 'terminal/wait_for_exit');
+    expect(wait.params).toEqual({ sessionId, terminalId: 'term-1' });
+    h.send({ jsonrpc: '2.0', id: wait.id, result: { exitCode: 0, signal: null } });
+
+    const out = await h.waitFor((m) => m.method === 'terminal/output');
+    expect(out.params).toEqual({ sessionId, terminalId: 'term-1' });
+    h.send({
+      jsonrpc: '2.0',
+      id: out.id,
+      result: { output: 'hello-acp\n', truncated: false, exitStatus: { exitCode: 0 } },
+    });
+
+    const done = await h.waitResponse(3);
+    expect(done.result).toEqual({ stopReason: 'end_turn' });
+
+    const release = await h.waitFor((m) => m.method === 'terminal/release');
+    expect(release.params).toEqual({ sessionId, terminalId: 'term-1' });
+    h.send({ jsonrpc: '2.0', id: release.id, result: {} });
+
+    const updates = h.messages.filter((m) => m.method === 'session/update').map((m) => m.params.update);
+    const toolEnd = updates.find((u: any) => u.sessionUpdate === 'tool_call_update' && u.status === 'completed');
+    expect(toolEnd.content[0].content.text).toContain('Exit code: 0');
+    expect(toolEnd.content[0].content.text).toContain('hello-acp');
+    // 工具没有在服务端本地执行：工作目录里不会出现命令产物，这里用无本地 Bash 请求间接确认
+    expect(updates.some((u: any) => u.sessionUpdate === 'tool_call' && u.kind === 'execute')).toBe(true);
+    expect(await h.end()).toBe(0);
+  });
+
+  it('客户端终端超时会 kill 并返回超时说明', async () => {
+    const { cwd, home } = writeMockProject(tmpRoot, [
+      { toolUse: [{ name: 'Bash', input: { command: 'sleep 100', timeout: 1000 } }] },
+      { text: '超时了' },
+    ]);
+    process.env.MOGONG_HOME = home;
+    const h = startHarness(cwd, home);
+
+    h.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: 1, clientCapabilities: { terminal: true } },
+    });
+    await h.waitResponse(1);
+    h.send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd, mcpServers: [] } });
+    const sessionId: string = (await h.waitResponse(2)).result.sessionId;
+    h.send({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'session/prompt',
+      params: { sessionId, prompt: [{ type: 'text', text: '跑个慢命令' }] },
+    });
+
+    const perm = await h.waitFor((m) => m.method === 'session/request_permission');
+    h.send({ jsonrpc: '2.0', id: perm.id, result: { outcome: { outcome: 'selected', optionId: 'allow_once' } } });
+
+    const create = await h.waitFor((m) => m.method === 'terminal/create');
+    h.send({ jsonrpc: '2.0', id: create.id, result: { terminalId: 'term-2' } });
+
+    // 第一次 wait_for_exit 不响应，模拟命令卡住；等超时后服务端发 terminal/kill
+    const kill = await h.waitFor((m) => m.method === 'terminal/kill');
+    expect(kill.params).toEqual({ sessionId, terminalId: 'term-2' });
+    h.send({ jsonrpc: '2.0', id: kill.id, result: {} });
+
+    // kill 之后重发 wait_for_exit，这次给出被信号终止的退出状态
+    const wait2 = await h.waitFor((m) => m.method === 'terminal/wait_for_exit', 2);
+    h.send({ jsonrpc: '2.0', id: wait2.id, result: { exitCode: null, signal: 'SIGKILL' } });
+
+    const out = await h.waitFor((m) => m.method === 'terminal/output');
+    h.send({
+      jsonrpc: '2.0',
+      id: out.id,
+      result: { output: 'partial output', truncated: false },
+    });
+
+    const done = await h.waitResponse(3);
+    expect(done.result).toEqual({ stopReason: 'end_turn' });
+    const release = await h.waitFor((m) => m.method === 'terminal/release');
+    h.send({ jsonrpc: '2.0', id: release.id, result: {} });
+
+    const updates = h.messages.filter((m) => m.method === 'session/update').map((m) => m.params.update);
+    const toolEnd = updates.find((u: any) => u.sessionUpdate === 'tool_call_update');
+    expect(toolEnd.status).toBe('failed');
+    const text: string = toolEnd.content[0].content.text;
+    expect(text).toContain('命令超时（1000 ms）');
+    expect(text).toContain('partial output');
+    expect(await h.end()).toBe(0);
+  });
+
+  it('session/load 恢复磁盘会话并回放历史，之后可继续对话', async () => {
+    const { cwd, home } = writeMockProject(tmpRoot, [{ text: '第一次回答' }, { text: '第二次回答' }]);
+    process.env.MOGONG_HOME = home;
+
+    // 第一个服务进程：建会话 + 一轮对话，会话 id 落盘
+    const first = startHarness(cwd, home);
+    first.send({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd, mcpServers: [] } });
+    const sessionId: string = (await first.waitResponse(1)).result.sessionId;
+    first.send({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'session/prompt',
+      params: { sessionId, prompt: [{ type: 'text', text: '记住这个词：蓝鲸' }] },
+    });
+    expect((await first.waitResponse(2)).result).toEqual({ stopReason: 'end_turn' });
+    expect(await first.end()).toBe(0);
+    expect(fs.existsSync(path.join(projectSessionsDir(cwd), `${sessionId}.jsonl`))).toBe(true);
+
+    // 第二个服务进程：只凭 sessionId 恢复
+    const second = startHarness(cwd, home);
+    second.send({ jsonrpc: '2.0', id: 1, method: 'session/load', params: { sessionId, cwd, mcpServers: [] } });
+    const loaded = await second.waitResponse(1);
+    expect(loaded.result).toEqual({});
+
+    const replayed = second.messages.filter((m) => m.method === 'session/update').map((m) => m.params.update);
+    const userChunks = replayed.filter((u: any) => u.sessionUpdate === 'user_message_chunk');
+    const agentChunks = replayed.filter((u: any) => u.sessionUpdate === 'agent_message_chunk');
+    expect(userChunks.map((u: any) => u.content.text).join('')).toContain('蓝鲸');
+    expect(agentChunks.map((u: any) => u.content.text).join('')).toContain('第一次回答');
+    // 回放通知带的是被恢复会话的 id
+    expect(second.messages.every((m) => m.method !== 'session/update' || m.params.sessionId === sessionId)).toBe(true);
+
+    // 恢复后的会话可以继续 prompt
+    second.send({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'session/prompt',
+      params: { sessionId, prompt: [{ type: 'text', text: '刚才我说了什么？' }] },
+    });
+    expect((await second.waitResponse(2)).result).toEqual({ stopReason: 'end_turn' });
+
+    // 未知 id 与任意路径都返回 -32602
+    second.send({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'session/load',
+      params: { sessionId: 'sess_doesnotexist', cwd },
+    });
+    expect((await second.waitResponse(3)).error.code).toBe(-32602);
+    second.send({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'session/load',
+      params: { sessionId: '/etc/hosts', cwd },
+    });
+    expect((await second.waitResponse(4)).error.code).toBe(-32602);
+
+    expect(await second.end()).toBe(0);
   });
 });

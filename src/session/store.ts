@@ -177,12 +177,16 @@ export class SessionStore {
     return this.meta.sessionId;
   }
 
-  static create(cwd: string, provider: string, model: string): SessionStore {
-    const id = newSessionId();
+  /**
+   * 新建会话文件。`id` 可指定会话 id（ACP 等外部协议用它作为对外标识）；
+   * 只接受 `[A-Za-z0-9_-]`，不合法时回退到随机 id。
+   */
+  static create(cwd: string, provider: string, model: string, id?: string): SessionStore {
+    const sessionId = id && /^[A-Za-z0-9_-]+$/.test(id) ? id : newSessionId();
     const dir = projectSessionsDir(cwd);
     fs.mkdirSync(dir, { recursive: true });
-    const filePath = path.join(dir, `${id}.jsonl`);
-    const meta: SessionMeta = { sessionId: id, cwd, provider, model, createdAt: new Date().toISOString() };
+    const filePath = path.join(dir, `${sessionId}.jsonl`);
+    const meta: SessionMeta = { sessionId, cwd, provider, model, createdAt: new Date().toISOString() };
     const store = new SessionStore(filePath, meta);
     store.appendRaw({ type: 'meta', ...meta });
     return store;
