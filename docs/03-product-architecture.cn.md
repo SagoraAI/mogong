@@ -1,6 +1,6 @@
 # 3. 产品架构
 
-> 墨工 Mogong 设计文档 · 第 3 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](03-product-architecture.md) · 章节编号全文档连续（§3.x）
+> 墨工 Mogong 设计文档 · 第 3 篇（共 7 篇）· v0.3.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](03-product-architecture.md) · 章节编号全文档连续（§3.x）
 
 ## 3.1 产品形态总览
 

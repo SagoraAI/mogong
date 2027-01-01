@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+Third release: a configurable status line, richer cost estimates and the rest of the ACP advanced capabilities.
+
 ### Added
 
 - **Configurable status line (`statusLine`)**: `settings.json` can now replace the TUI's bottom status bar. `{ "type": "builtin" }` (the default when `statusLine` is present) renders a single-line HUD — `✻ mogong v<version> · <provider>/<model> · <mode> · esc 中断 · ctx <ratio>% · 本轮 <cost> · 缓存 <hit>% · 累计 <cost> · 余额 <amount> · <session id>` (labels follow the UI locale) — omitting the cost segments for models without a price entry, the cache segment when there are no input tokens and the balance segment without `balance`. `statusLine.balance` (`apiUrl`, optional `currency`, `apiKeyEnv`, `cacheSeconds`) polls a balance endpoint shaped like `{ balance_infos: [{ currency, total_balance }] }` (e.g. `https://api.deepseek.com/user/balance`), reusing the provider's API key when `apiKeyEnv` is omitted, caching results (default 300s) and backing off 30s after a failure while keeping the last value. `{ "type": "command", "command": "…" }` pipes the state JSON (`{version, provider, model, modelLabel, mode, notice, sessionId, busy, turn, session, context, balance}`) to an external command on stdin and uses its stdout as the status line, re-running only when the state changes or `refreshInterval` (seconds, default 0) expires, with a `timeout` (default 3s) that kills the whole process group; while a run is pending or after a failure the default status bar stays in place and failures warn once. Invalid `statusLine` settings warn and fall back to the default bar. New module `src/ui/statusline/` (`types` / `payload` / `builtin` / `command` / `balance` / `controller`), example script `examples/statusline/statusline.sh`, docs in [Technical Architecture · Configuration](docs/05-technical-architecture.md)
@@ -86,6 +90,7 @@ First public MVP: a vendor-neutral, protocol-first coding agent for the terminal
 - **Demo cast**: `npm run demo:cast` writes an asciinema v2 `.cast` file from a mock session (no recording tools required to produce it)
 - **Docs & tests**: `docs/providers.md` / `docs/providers.cn.md` provider compatibility guide; suite has 152 vitest cases in 19 files (parallel scheduling, native adapters, MCP HTTP/SSE/OAuth, WebSearch, plugin install, ACP, i18n, commands, stream-json)
 
-[Unreleased]: https://github.com/SagoraAI/mogong/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/SagoraAI/mogong/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/SagoraAI/mogong/releases/tag/v0.3.0
 [0.2.0]: https://github.com/SagoraAI/mogong/releases/tag/v0.2.0
 [0.1.0]: https://github.com/SagoraAI/mogong/releases/tag/v0.1.0

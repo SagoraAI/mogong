@@ -4,7 +4,7 @@
 
 > 厂商中立、协议优先的终端编码 Agent —— 一套循环，接所有兼容模型。
 
-Node.js ≥ 20 · TypeScript · MIT-NC（禁止商用）· 状态：**v0.2.0 已发布**
+Node.js ≥ 20 · TypeScript · MIT-NC（禁止商用）· 状态：**v0.3.0 已发布**
 
 ## 项目介绍
 

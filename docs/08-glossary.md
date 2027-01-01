@@ -1,6 +1,6 @@
 # Appendix A · Glossary
 
-> Mogong design docs · Appendix · v0.2.0 (2027-01-01) · [中文](08-glossary.cn.md) · [Back to index](index.md)
+> Mogong design docs · Appendix · v0.3.0 (2027-01-01) · [中文](08-glossary.cn.md) · [Back to index](index.md)
 
 | Term | Meaning |
 |---|---|

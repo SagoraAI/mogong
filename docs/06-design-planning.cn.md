@@ -1,6 +1,6 @@
 # 6. 设计规划
 
-> 墨工 Mogong 设计文档 · 第 6 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](06-design-planning.md) · 章节编号全文档连续（§6.x）
+> 墨工 Mogong 设计文档 · 第 6 篇（共 7 篇）· v0.3.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](06-design-planning.md) · 章节编号全文档连续（§6.x）
 
 ## 6.1 关键设计决策（ADR 摘要）
 

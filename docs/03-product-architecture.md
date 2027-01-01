@@ -1,6 +1,6 @@
 # 3. Product Architecture
 
-> Mogong design docs · Part 3 of 7 · v0.2.0 (2027-01-01) · [中文](03-product-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§3.x)
+> Mogong design docs · Part 3 of 7 · v0.3.0 (2027-01-01) · [中文](03-product-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§3.x)
 
 ## 3.1 Product Surfaces
 

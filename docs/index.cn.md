@@ -2,7 +2,7 @@
 
 # 墨工 Mogong · 设计文档索引
 
-> v0.2.0（2027-01-01）· 归属 [SagoraAI 社区](https://github.com/SagoraAI) · 状态：v0.2.0 已发布（M0–M3 完成，M4 核心完成，见[项目计划](07-project-plan.cn.md)）
+> v0.3.0（2027-01-01）· 归属 [SagoraAI 社区](https://github.com/SagoraAI) · 状态：v0.3.0 已发布（M0–M4 完成，见[项目计划](07-project-plan.cn.md)）
 
 **墨工（Mogong）** 是一个运行在终端里的 AI 编码 Agent，定位为 **厂商中立、协议优先**：不绑定任何模型厂商，不接入 Anthropic API，通过 OpenAI 兼容协议接入 DeepSeek、通义千问、智谱 GLM、Kimi、MiniMax、SiliconFlow、OpenRouter、OpenAI、Gemini、Ollama 等各家模型，另附 Ollama 原生与 Gemini 原生适配器。
 

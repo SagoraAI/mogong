@@ -1,6 +1,6 @@
 # 5. 技术架构
 
-> 墨工 Mogong 设计文档 · 第 5 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](05-technical-architecture.md) · 章节编号全文档连续（§5.x）
+> 墨工 Mogong 设计文档 · 第 5 篇（共 7 篇）· v0.3.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](05-technical-architecture.md) · 章节编号全文档连续（§5.x）
 
 ## 5.1 总体分层架构
 

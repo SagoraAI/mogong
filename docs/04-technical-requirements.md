@@ -1,6 +1,6 @@
 # 4. Technical Requirements
 
-> Mogong design docs · Part 4 of 7 · v0.2.0 (2027-01-01) · [中文](04-technical-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§4.x)
+> Mogong design docs · Part 4 of 7 · v0.3.0 (2027-01-01) · [中文](04-technical-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§4.x)
 
 ## 4.1 Runtime Environment & Constraints
 

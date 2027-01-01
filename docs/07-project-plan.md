@@ -1,6 +1,6 @@
 # 7. Project Plan
 
-> Mogong design docs · Part 7 of 7 · v0.2.0 (2027-01-01) · [中文](07-project-plan.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§7.x)
+> Mogong design docs · Part 7 of 7 · v0.3.0 (2027-01-01) · [中文](07-project-plan.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§7.x)
 
 ## 7.1 Milestones
 
@@ -12,7 +12,7 @@
 | **M3 Extensions** | MCP (stdio), Task subagents, `mogong mcp/config/sessions`, `/init`, `/cost` | MCP fixture and subagent integration tests pass | ✅ Done (2026-12-30) |
 | **M4 Polish** | Parallel read-only tool scheduling, Skills, native adapters (Ollama native / Gemini), persistent memory, session rewind, plugin packs & plugin CLI, MCP (Streamable HTTP / legacy SSE / OAuth / resources / prompts), WebSearch, ACP server, stream-json, i18n, Biome, Windows compatibility & CI, demo cast; ACP advanced capabilities (terminal / remote fs), MCP sampling / elicitation, hosted plugin marketplace, real third-party OAuth integration, GIF rendering later | New tests green, lint/typecheck/build pass, docs synced | ✅ Core done (2026-12-30); the follow-ups above not done (on 2027-01-01: ACP `session/load`, the ACP client terminal proxy and the ACP client fs proxy) |
 
-> **Current progress (2027-01-01)**: v0.2.0 is released. M0–M3 are complete and the M4 core is done (parallel read-only tools, Skills, Ollama native / Gemini adapters, cross-session project memory `/remember`, session rewind `/rewind`, plugin packs and `mogong plugin`, MCP Streamable HTTP / legacy SSE / OAuth / resources / prompts, `WebSearch`, the `mogong acp` ACP server, `--output-format stream-json`, TUI 40ms throttling / Tab completion / multiline input, zh/en i18n); the v0.2.0 TUI overhaul is described in [Product Architecture §3.3](03-product-architecture.md) and [Technical Architecture §5.10](05-technical-architecture.md) (collapsed summaries with expandable detail, in-app scroll viewport, `Ctrl+B` background Bash, Markdown rendering, customizable keybindings in `~/.mogong/keybindings.json`, mouse selection and copy). v0.2.0 builds and runs. `npm run lint` (Biome), `npm run typecheck` and `npm run build` pass; `npm test` runs 31 test files / 339 tests all green (no network, no real API keys); `mogong -p` (text / json / stream-json) and the Ink TUI (pty-driven) both pass end-to-end smoke tests with the mock provider. English-default docs (`README.md`, `docs/*.md`) and their Chinese editions (`README.cn.md`, `docs/*.cn.md`) are in place, plus the provider compatibility doc `docs/providers.md` / `docs/providers.cn.md`. Repository scaffolding (CONTRIBUTING, CODE_OF_CONDUCT, CHANGELOG, CI workflow with `windows-latest`, issue/PR templates, examples, the `npm run smoke` / `demo:cast` scripts) and package.json release metadata are in place; real-provider smoke tests passed for DeepSeek `deepseek-chat` / `deepseek-reasoner` (text streaming, tool call, CLI end-to-end Write→Bash); npm publish remains for the maintainers. Four items landed after 2027-01-01 (unreleased): the configurable TUI status line `statusLine` (built-in HUD / external command / balance polling), ACP `session/load`, the ACP client terminal proxy (Bash over `terminal/*`) and the ACP client fs proxy (Read / Write / Edit over `fs/*`).
+> **Current progress (2027-01-01)**: v0.3.0 is released. M0–M3 are complete and the M4 core is done (parallel read-only tools, Skills, Ollama native / Gemini adapters, cross-session project memory `/remember`, session rewind `/rewind`, plugin packs and `mogong plugin`, MCP Streamable HTTP / legacy SSE / OAuth / resources / prompts, `WebSearch`, the `mogong acp` ACP server, `--output-format stream-json`, TUI 40ms throttling / Tab completion / multiline input, zh/en i18n); the v0.2.0 TUI overhaul is described in [Product Architecture §3.3](03-product-architecture.md) and [Technical Architecture §5.10](05-technical-architecture.md) (collapsed summaries with expandable detail, in-app scroll viewport, `Ctrl+B` background Bash, Markdown rendering, customizable keybindings in `~/.mogong/keybindings.json`, mouse selection and copy). v0.2.0 builds and runs. `npm run lint` (Biome), `npm run typecheck` and `npm run build` pass; `npm test` runs 31 test files / 339 tests all green (no network, no real API keys); `mogong -p` (text / json / stream-json) and the Ink TUI (pty-driven) both pass end-to-end smoke tests with the mock provider. English-default docs (`README.md`, `docs/*.md`) and their Chinese editions (`README.cn.md`, `docs/*.cn.md`) are in place, plus the provider compatibility doc `docs/providers.md` / `docs/providers.cn.md`. Repository scaffolding (CONTRIBUTING, CODE_OF_CONDUCT, CHANGELOG, CI workflow with `windows-latest`, issue/PR templates, examples, the `npm run smoke` / `demo:cast` scripts) and package.json release metadata are in place; real-provider smoke tests passed for DeepSeek `deepseek-chat` / `deepseek-reasoner` (text streaming, tool call, CLI end-to-end Write→Bash); npm publish remains for the maintainers. v0.3.0 adds the configurable TUI status line `statusLine` (built-in HUD / external command / balance polling), currency- and cache-aware cost estimates, ACP `session/load`, the ACP client terminal proxy (Bash over `terminal/*`) and the ACP client fs proxy (Read / Write / Edit over `fs/*`).
 
 ## 7.2 Work Breakdown (WBS)
 
@@ -39,7 +39,8 @@ Total ≈ 6.8 person-days (excluding M4 and community maintenance); ≈ 9.8 pers
 |---|---|---|
 | **v0.1.0** (MVP) | Core loop + 10 built-in tools + permissions + hooks + MCP + subagents + compaction + sessions + TUI + `-p` text/json + built-in commands + custom commands + `/init` | M0–M3 |
 | v0.2.0 | M4: TUI polish (throttling, completion, multiline input, collapsed summaries with expandable detail, in-app scroll viewport, `Ctrl+B` background Bash, Markdown rendering, customizable keybindings, mouse selection and paste), gemini preset, native adapters (Ollama native / Gemini), parallel read-only tools, Skills, persistent memory, rewind, MCP Streamable HTTP / legacy SSE / OAuth / resources / prompts, plugin packs & `mogong plugin`, WebSearch, ACP server, stream-json, i18n, Biome, Windows compatibility & CI | M4 |
-| v0.3.0 | ACP advanced capabilities (remote fs; terminal proxy, fs proxy and loadSession landed early), MCP sampling / elicitation, hosted plugin marketplace, real third-party OAuth integration, GIF rendering & screenshots | M4 follow-ups |
+| v0.3.0 (2027-01-01) | Configurable TUI status line (`statusLine`: built-in HUD / external command / balance polling), currency- and cache-aware cost estimates, ACP `session/load`, ACP client terminal proxy, ACP client fs proxy (Read / Write / Edit) | M4 follow-ups (ACP part) |
+| v0.4.0 (planned) | MCP sampling / elicitation, hosted plugin marketplace, real third-party OAuth integration, GIF rendering & screenshots, English copy for deeper diagnostics | M4 follow-ups |
 | v1.0.0 | Stable config/event/plugin APIs; compatibility promise takes effect | — |
 
 Artifacts: npm package `mogong`; releases and CHANGELOG in GitHub repository `SagoraAI/mogong`.
@@ -74,13 +75,13 @@ Done:
 - ✅ Cross-session project memory (`/remember` → project `MEMORY.md`) and rewind (`/rewind`)
 - ✅ MCP: Streamable HTTP, legacy SSE, OAuth 2.1, resources / prompts bridge
 - ✅ `WebSearch` tool (Tavily / Brave / custom endpoint)
-- ✅ ACP server (`mogong acp`: initialize / session/new / session/load / session/prompt / session/update / request_permission / cancel)
+- ✅ ACP server (`mogong acp`: initialize / session/new / session/load / session/prompt / session/update / request_permission / cancel) with the client terminal proxy (Bash over `terminal/*`) and client fs proxy (Read / Write / Edit over `fs/*`)
+- ✅ Configurable TUI status line `statusLine` (built-in HUD / external command / balance polling) and currency- / cache-aware cost estimates
 - ✅ `--output-format stream-json` event stream (consumable by scripts / editors)
 - ✅ Engineering: Biome lint/format, zh/en i18n (core strings), Windows-compatible implementations and CI `windows-latest`, `npm run demo:cast` for a cast demo
 
 To do:
 
-- ACP advanced capabilities: Glob / Grep cannot be proxied (ACP has no search methods) and stay local; Read / Write / Edit already go over `fs/*`
 - MCP sampling / elicitation, real third-party OAuth service integration
 - Hosted plugin marketplace (today the index is a JSON file hosted by a team or community)
 - GIF / screenshots: `scripts/demo-cast.ts` produces a `.cast`; converting to GIF needs asciinema / agg

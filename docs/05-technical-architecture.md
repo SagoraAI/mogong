@@ -1,6 +1,6 @@
 # 5. Technical Architecture
 
-> Mogong design docs · Part 5 of 7 · v0.2.0 (2027-01-01) · [中文](05-technical-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§5.x)
+> Mogong design docs · Part 5 of 7 · v0.3.0 (2027-01-01) · [中文](05-technical-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§5.x)
 
 ## 5.1 Layered Architecture
 

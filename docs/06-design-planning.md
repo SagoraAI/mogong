@@ -1,6 +1,6 @@
 # 6. Design Planning
 
-> Mogong design docs · Part 6 of 7 · v0.2.0 (2027-01-01) · [中文](06-design-planning.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§6.x)
+> Mogong design docs · Part 6 of 7 · v0.3.0 (2027-01-01) · [中文](06-design-planning.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§6.x)
 
 ## 6.1 Key Design Decisions (ADR Summary)
 

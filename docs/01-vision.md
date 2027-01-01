@@ -1,6 +1,6 @@
 # 1. Project Vision
 
-> Mogong design docs · Part 1 of 7 · v0.2.0 (2027-01-01) · [中文](01-vision.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§1.x)
+> Mogong design docs · Part 1 of 7 · v0.3.0 (2027-01-01) · [中文](01-vision.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§1.x)
 
 ## 1.1 Background & Problem
 

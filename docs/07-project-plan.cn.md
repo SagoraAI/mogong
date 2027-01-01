@@ -1,6 +1,6 @@
 # 7. 项目计划
 
-> 墨工 Mogong 设计文档 · 第 7 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](07-project-plan.md) · 章节编号全文档连续（§7.x）
+> 墨工 Mogong 设计文档 · 第 7 篇（共 7 篇）· v0.3.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](07-project-plan.md) · 章节编号全文档连续（§7.x）
 
 ## 7.1 里程碑
 
@@ -12,7 +12,7 @@
 | **M3 扩展** | MCP（stdio）、Task 子代理、`mogong mcp/config/sessions`、`/init`、`/cost` | MCP fixture、子代理集成测试通过 | ✅ 已完成（2026-12-30） |
 | **M4 打磨** | 并行只读工具调度、Skills、原生适配器（Ollama 原生 / Gemini）、持久记忆、会话回退、插件包与插件管理、MCP（Streamable HTTP / legacy SSE / OAuth / resources / prompts）、WebSearch、ACP 服务端、stream-json、i18n、Biome、Windows 兼容与 CI、演示 cast；ACP 高级能力（terminal / 远程 fs）、MCP sampling / elicitation、托管插件市场、真实第三方 OAuth 联调、GIF 渲染留待后续 | 新增测试全绿、lint/typecheck/build 通过、文档同步 | ✅ 核心完成（2026-12-30）；上述后续项未做（2027-01-01 补齐：ACP `session/load`、ACP 客户端终端代理与客户端 fs 代理） |
 
-> **当前进度（2027-01-01）**：v0.2.0 已发布。M0–M3 全部完成，M4 核心完成（并行只读工具、Skills、Ollama 原生 / Gemini 适配器、跨会话项目记忆 `/remember`、会话回退 `/rewind`、插件包与 `mogong plugin`、MCP Streamable HTTP / legacy SSE / OAuth / resources / prompts、`WebSearch`、`mogong acp` ACP 服务端、`--output-format stream-json`、TUI 40ms 节流 / Tab 补全 / 多行输入、中英 i18n）；v0.2.0 的 TUI 升级另见[产品架构 §3.3](03-product-architecture.cn.md)与[技术架构 §5.10](05-technical-architecture.cn.md)（折叠摘要与明细展开、应用内滚动视口、`Ctrl+B` 后台 Bash、Markdown 渲染、可自定义键位 `~/.mogong/keybindings.json`、鼠标选复制与粘贴），v0.2.0 可构建、可运行。`npm run lint`（Biome）、`npm run typecheck`、`npm run build` 通过；`npm test` 31 个测试文件 / 339 个用例全绿（不访问网络、不需要真实 API Key）；`mogong -p`（text / json / stream-json）与 Ink TUI（伪终端驱动）均已用 mock provider 端到端冒烟通过。中英文文档已就位：英文默认（`README.md`、`docs/*.md`）与中文版（`README.cn.md`、`docs/*.cn.md`），另含 Provider 兼容性文档 `docs/providers.md` / `docs/providers.cn.md`。仓库配套（CONTRIBUTING、CODE_OF_CONDUCT、CHANGELOG、CI workflow 含 `windows-latest`、issue/PR 模板、examples、`npm run smoke` / `demo:cast` 脚本）与 package.json 发布元数据已就绪；真实端点联调（DeepSeek `deepseek-chat` / `deepseek-reasoner`：流式文本、工具调用、CLI 端到端 Write→Bash）已通过；npm publish 待维护者执行。2027-01-01 之后（未发布）又补了四项：TUI 可配置状态行 `statusLine`（内建 HUD / 外部命令 / 余额查询）、ACP `session/load`、ACP 客户端终端代理（Bash 走 `terminal/*`）与 ACP 客户端 fs 代理（Read / Write / Edit 走 `fs/*`）。
+> **当前进度（2027-01-01）**：v0.3.0 已发布。M0–M3 全部完成，M4 核心完成（并行只读工具、Skills、Ollama 原生 / Gemini 适配器、跨会话项目记忆 `/remember`、会话回退 `/rewind`、插件包与 `mogong plugin`、MCP Streamable HTTP / legacy SSE / OAuth / resources / prompts、`WebSearch`、`mogong acp` ACP 服务端、`--output-format stream-json`、TUI 40ms 节流 / Tab 补全 / 多行输入、中英 i18n）；v0.2.0 的 TUI 升级另见[产品架构 §3.3](03-product-architecture.cn.md)与[技术架构 §5.10](05-technical-architecture.cn.md)（折叠摘要与明细展开、应用内滚动视口、`Ctrl+B` 后台 Bash、Markdown 渲染、可自定义键位 `~/.mogong/keybindings.json`、鼠标选复制与粘贴），v0.2.0 可构建、可运行。`npm run lint`（Biome）、`npm run typecheck`、`npm run build` 通过；`npm test` 31 个测试文件 / 339 个用例全绿（不访问网络、不需要真实 API Key）；`mogong -p`（text / json / stream-json）与 Ink TUI（伪终端驱动）均已用 mock provider 端到端冒烟通过。中英文文档已就位：英文默认（`README.md`、`docs/*.md`）与中文版（`README.cn.md`、`docs/*.cn.md`），另含 Provider 兼容性文档 `docs/providers.md` / `docs/providers.cn.md`。仓库配套（CONTRIBUTING、CODE_OF_CONDUCT、CHANGELOG、CI workflow 含 `windows-latest`、issue/PR 模板、examples、`npm run smoke` / `demo:cast` 脚本）与 package.json 发布元数据已就绪；真实端点联调（DeepSeek `deepseek-chat` / `deepseek-reasoner`：流式文本、工具调用、CLI 端到端 Write→Bash）已通过；npm publish 待维护者执行。v0.3.0 新增：TUI 可配置状态行 `statusLine`（内建 HUD / 外部命令 / 余额查询）、按币种与缓存的成本估算、ACP `session/load`、ACP 客户端终端代理（Bash 走 `terminal/*`）与 ACP 客户端 fs 代理（Read / Write / Edit 走 `fs/*`）。
 
 ## 7.2 工作分解（WBS）
 
@@ -39,7 +39,8 @@
 |---|---|---|
 | **v0.1.0**（MVP） | 核心循环 + 10 内置工具 + 权限 + hooks + MCP + 子代理 + 压缩 + 会话 + TUI + `-p` text/json + 内建命令 + 自定义命令 + `/init` | M0–M3 |
 | v0.2.0 | M4：TUI 打磨（节流、命令补全、多行输入、折叠摘要与明细展开、应用内滚动视口、`Ctrl+B` 后台 Bash、Markdown 渲染、可自定义键位、鼠标选复制与粘贴）、gemini 预设与原生适配器（Ollama 原生 / Gemini）、并行只读工具、Skills、持久记忆、回退、MCP Streamable HTTP / legacy SSE / OAuth / resources / prompts、插件包与 `mogong plugin`、WebSearch、ACP 服务端、stream-json、i18n、Biome、Windows 兼容与 CI | M4 |
-| v0.3.0 | ACP 高级能力（远程 fs；终端代理、fs 代理与 loadSession 已提前完成）、MCP sampling / elicitation、托管插件市场、真实第三方 OAuth 联调、GIF 渲染与截图 | M4 后续 |
+| v0.3.0（2027-01-01） | TUI 可配置状态行 `statusLine`（内建 HUD / 外部命令 / 余额查询）、按币种与缓存的成本估算、ACP `session/load`、ACP 客户端终端代理、ACP 客户端 fs 代理（Read / Write / Edit） | M4 后续（ACP 部分） |
+| v0.4.0（计划） | MCP sampling / elicitation、托管插件市场、真实第三方 OAuth 联调、GIF 渲染与截图、深层诊断英文文案 | M4 后续 |
 | v1.0.0 | 配置/事件/插件 API 稳定化，兼容性承诺生效 | — |
 
 发布物：npm 包 `mogong`；GitHub 仓库 `SagoraAI/mogong` 的 release 与 CHANGELOG。
@@ -74,13 +75,13 @@
 - ✅ 跨会话项目记忆（`/remember` → 项目 `MEMORY.md`）与回退（`/rewind`）
 - ✅ MCP：Streamable HTTP、legacy SSE、OAuth 2.1、resources / prompts 桥接
 - ✅ `WebSearch` 工具（Tavily / Brave / 自定义端点）
-- ✅ ACP 服务端（`mogong acp`：initialize / session/new / session/load / session/prompt / session/update / request_permission / cancel）
+- ✅ ACP 服务端（`mogong acp`：initialize / session/new / session/load / session/prompt / session/update / request_permission / cancel），含客户端终端代理（Bash 走 `terminal/*`）与客户端 fs 代理（Read / Write / Edit 走 `fs/*`）
+- ✅ TUI 可配置状态行 `statusLine`（内建 HUD / 外部命令 / 余额查询）与按币种 / 缓存的成本估算
 - ✅ `--output-format stream-json` 事件流（脚本 / 编辑器可消费）
 - ✅ 工程化：Biome lint/format、中英 i18n（核心文案）、Windows 兼容实现与 CI `windows-latest`、`npm run demo:cast` 生成 cast 演示
 
 待做：
 
-- ACP 高级能力：Glob / Grep 无法代理（ACP 没有搜索方法），仍在本地执行；Read / Write / Edit 已走 `fs/*`
 - MCP sampling / elicitation、真实第三方 OAuth 服务联调
 - 托管插件市场（当前索引 JSON 可由团队 / 社区自行托管）
 - GIF / 截图：`scripts/demo-cast.ts` 产出 `.cast`，转 GIF 需安装 asciinema / agg

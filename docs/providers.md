@@ -1,6 +1,6 @@
 # Provider Compatibility
 
-> Mogong docs · v0.2.0 (2027-01-01) · [中文](providers.cn.md) · [Back to index](index.md)
+> Mogong docs · v0.3.0 (2027-01-01) · [中文](providers.cn.md) · [Back to index](index.md)
 
 Mogong reaches models only through the **OpenAI-compatible protocol** or built-in **native adapters**. This page lists the presets, the profile switches used to smooth over endpoint differences, and what has been verified against real endpoints.
 

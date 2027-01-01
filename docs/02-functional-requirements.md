@@ -1,6 +1,6 @@
 # 2. Functional Requirements
 
-> Mogong design docs · Part 2 of 7 · v0.2.0 (2027-01-01) · [中文](02-functional-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§2.x)
+> Mogong design docs · Part 2 of 7 · v0.3.0 (2027-01-01) · [中文](02-functional-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§2.x)
 
 Priority: **P0** = required for v0.1; **P1** = best effort for v0.1 / v0.2; **P2** = roadmap.
 

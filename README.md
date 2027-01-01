@@ -4,7 +4,7 @@
 
 > A vendor-neutral, protocol-first coding agent for the terminal — one loop, every compatible model.
 
-Node.js ≥ 20 · TypeScript · MIT-NC (non-commercial) · Status: **v0.2.0 released**
+Node.js ≥ 20 · TypeScript · MIT-NC (non-commercial) · Status: **v0.3.0 released**
 
 ## Overview
 

@@ -1,6 +1,6 @@
 # 2. 功能需求
 
-> 墨工 Mogong 设计文档 · 第 2 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](02-functional-requirements.md) · 章节编号全文档连续（§2.x）
+> 墨工 Mogong 设计文档 · 第 2 篇（共 7 篇）· v0.3.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](02-functional-requirements.md) · 章节编号全文档连续（§2.x）
 
 优先级定义：**P0** = v0.1 必须具备；**P1** = v0.1 尽量 / v0.2；**P2** = 路线图。
 

@@ -1,6 +1,6 @@
 # 4. 技术需求
 
-> 墨工 Mogong 设计文档 · 第 4 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](04-technical-requirements.md) · 章节编号全文档连续（§4.x）
+> 墨工 Mogong 设计文档 · 第 4 篇（共 7 篇）· v0.3.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](04-technical-requirements.md) · 章节编号全文档连续（§4.x）
 
 ## 4.1 运行环境与约束
 
