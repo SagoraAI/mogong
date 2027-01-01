@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { estimateCost } from '../agent/cost.js';
+import { cacheHitRatio, estimateCost, formatMoney, pricingCurrency } from '../agent/cost.js';
 import { appendProjectMemory } from '../agent/memory.js';
 import type { AgentRuntime, CompactionReport } from '../agent/runtime.js';
 import { canonicalProviderName, PROVIDER_PRESETS } from '../config/presets.js';
@@ -262,10 +262,13 @@ export function builtinCommands(): SlashCommand[] {
         const u = rt.usage;
         const cost = estimateCost(rt.model, u);
         const est = rt.contextEstimate();
+        const hit = u.cacheReadTokens
+          ? `，缓存命中 ${u.cacheReadTokens}（${(cacheHitRatio(u) * 100).toFixed(1)}%）`
+          : '';
         const lines = [
-          `累计用量：输入 ${u.inputTokens} tokens，输出 ${u.outputTokens} tokens${u.cacheReadTokens ? `，缓存命中 ${u.cacheReadTokens}` : ''}`,
+          `累计用量：输入 ${u.inputTokens} tokens，输出 ${u.outputTokens} tokens${hit}`,
           cost !== undefined
-            ? `估算费用：约 $${cost.toFixed(4)}（模型 ${rt.model}，参考单价表，仅供参考）`
+            ? `估算费用：约 ${formatMoney(cost, pricingCurrency(rt.model))}（模型 ${rt.model}，参考单价表，仅供参考）`
             : `估算费用：模型 ${rt.model} 未收录单价，仅显示 token 数`,
           `上下文占用：约 ${est.tokens} / ${est.window} tokens（${(est.ratio * 100).toFixed(1)}%）`,
         ];

@@ -200,6 +200,19 @@ describe('内建命令 handler', () => {
     expect(out?.output).toContain('上下文占用');
   });
 
+  it('/cost 按模型币种格式费用，并显示缓存命中率', async () => {
+    const runtime = makeRuntime({ turns: [{ text: 'hi' }] });
+    runtime.model = 'deepseek-flash';
+    runtime.usage.inputTokens = 1_000_000;
+    runtime.usage.outputTokens = 0;
+    runtime.usage.cacheReadTokens = 500_000;
+    const out = runCommandSync(runtime, '/cost');
+    // 0.5M * ¥1 + 0.5M * ¥0.02 = ¥0.51
+    expect(out?.output).toContain('¥0.51');
+    expect(out?.output).not.toContain('$');
+    expect(out?.output).toContain('缓存命中 500000（50.0%）');
+  });
+
   it('/clear 重置历史并开启新会话', async () => {
     const runtime = makeRuntime({ turns: [{ text: 'hi' }] });
     await drain(runtime, '你好');
