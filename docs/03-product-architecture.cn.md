@@ -1,6 +1,6 @@
 # 3. 产品架构
 
-> 墨工 Mogong 设计文档 · 第 3 篇（共 7 篇）· v0.2（2026-12-30）· [返回文档索引](index.cn.md) · [English](03-product-architecture.md) · 章节编号全文档连续（§3.x）
+> 墨工 Mogong 设计文档 · 第 3 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](03-product-architecture.md) · 章节编号全文档连续（§3.x）
 
 ## 3.1 产品形态总览
 
@@ -9,11 +9,15 @@
                        │        墨工 Mogong（产品）         │
                        └──────────────────────────────────┘
          ┌──────────────────────┬──────────────────────────┐
-         │     交互式终端 TUI     │     headless 自动化        │
-         │  mogong                │  mogong -p ... --output-   │
-         │  对话 · 审批 · 状态栏  │  format text|json          │
+         │  交互式终端 TUI        │  headless 自动化           │
+         │  mogong                │  mogong -p ...             │
+         │  对话 · 审批 · 状态栏  │  --output-format           │
+         │  折叠摘要 + 明细       │  text|json|stream-json     │
          └──────────────────────┴──────────────────────────┘
-           产品能力（同一套核心，两个入口均可用）
+        ┌──────────────────────────────────────────────────┐
+        │  ACP 服务端  mogong acp（供编辑器 / IDE 接入）   │
+        └──────────────────────────────────────────────────┘
+           产品能力（同一套核心，三个入口均可用）
    ┌──────────────┬──────────────┬──────────────┬───────────────┐
    │ 模型接入      │ 编码工具      │ 安全与权限    │ 上下文/记忆    │
    │ 预设+自定义   │ 10 内置+MCP   │ 模式+规则+审批 │ 记忆文件+压缩  │
@@ -29,7 +33,8 @@
 | 产品面   | 载体                                                                                           | 说明                               |
 | -------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- |
 | 交互会话 | TUI                                                                                            | 对话、工具过程、审批、状态栏、待办 |
-| 非交互   | `-p` / `--output-format`                                                                       | 脚本、CI、管道                     |
+| 非交互   | `-p` / `--output-format`（`text` / `json` / `stream-json`）                                     | 脚本、CI、管道、IDE 事件消费       |
+| ACP 服务端 | `mogong acp`（stdio NDJSON JSON-RPC）                                                          | 编辑器 / IDE 接入，与 TUI、`-p` 共用同一套事件流 |
 | 命令     | `/help` 等内建 + `.mogong/commands/*.md`                                                       | 会话内快捷操作与团队提示词模板     |
 | 配置     | `~/.mogong/settings.json`、`.mogong/settings.json`、`.mogong/settings.local.json`、`.mcp.json` | 模型、权限、hooks、MCP             |
 | 项目约定 | `MOGONG.md`（兼容 `AGENTS.md` / `CLAUDE.md`）                                                  | 项目与全局记忆                     |
@@ -127,6 +132,7 @@ TUI 内 /resume latest / /clear / /compact / /model kimi/kimi-k2-turbo-preview
 
 - `text`：正文流式写 **stdout**；工具开始/结束、压缩、notice 写 **stderr**
 - `json`：stdout 仅在结束时输出单个 JSON 对象；过程日志写 stderr
+- `stream-json`：stdout 逐行输出 NDJSON 事件（每条一行 JSON），供脚本 / IDE 增量消费；过程日志仍写 stderr
 - 退出码：成功 0；运行出错 1；参数/配置错误 1（stderr 报错）
 
 ## 3.4 扩展产品体系
@@ -164,6 +170,7 @@ TUI 内 /resume latest / /clear / /compact / /model kimi/kimi-k2-turbo-preview
 ├── skills/<name>/SKILL.md    用户 Skills
 ├── plugins/<name>/           用户插件（plugin.json）
 ├── mcp-auth/*.json           MCP OAuth 令牌缓存（0600）
+├── keybindings.json          自定义键位（{ context, bindings } 块）
 └── projects/<basename>-<hash>/
     ├── MEMORY.md             跨会话项目记忆（/remember）
     └── <sessionId>.jsonl     会话日志（追加式）

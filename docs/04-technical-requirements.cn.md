@@ -1,6 +1,6 @@
 # 4. 技术需求
 
-> 墨工 Mogong 设计文档 · 第 4 篇（共 7 篇）· v0.2（2026-12-30）· [返回文档索引](index.cn.md) · [English](04-technical-requirements.md) · 章节编号全文档连续（§4.x）
+> 墨工 Mogong 设计文档 · 第 4 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](04-technical-requirements.md) · 章节编号全文档连续（§4.x）
 
 ## 4.1 运行环境与约束
 
@@ -10,7 +10,7 @@
 - **硬约束**：
   - 不实现 Anthropic API 适配器，不引入 `@anthropic-ai/sdk`
   - 不引入任何模型厂商 SDK；OpenAI 兼容协议用原生 `fetch` + 手写 SSE
-  - 运行时依赖仅 `ink`、`react`、`zod`（dev：`typescript`、`tsx`、`vitest`、类型包）
+  - 运行时依赖仅 `ink`、`react`、`zod`、`string-width`、`wrap-ansi` 五个包（dev：`typescript`、`tsx`、`vitest`、类型包）
   - 不要求原生编译或额外二进制
 
 ## 4.2 非功能需求
@@ -33,6 +33,7 @@
 |---|---|---|
 | `ink` + `react` | TUI 渲染 | 仅 UI 层引入；核心/CLI 的 print 模式不加载（按需动态 import） |
 | `zod` | 工具入参 schema 与校验 | 仅工具层使用；`z.toJSONSchema` 生成模型可见 schema |
+| `string-width` + `wrap-ansi` | 终端显示宽度与按宽度换行（CJK 宽字符、Markdown 渲染、转录区行高估算） | 仅 UI/布局层使用，无传递依赖膨胀 |
 | Node 内置模块 | `fs`、`path`、`child_process`、`crypto`、`os`、`node:readline` 等 | 无第三方替代 |
 
 ## 4.4 OpenAI 兼容端点兼容性矩阵

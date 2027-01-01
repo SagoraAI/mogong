@@ -2,7 +2,7 @@
 
 # Mogong (墨工) · Design Documentation Index
 
-> v0.2 (2026-12-30) · [SagoraAI community](https://github.com/SagoraAI) · Status: v0.2.0 released (M0–M3 complete, M4 core complete, see [Project Plan](07-project-plan.md))
+> v0.2.0 (2027-01-01) · [SagoraAI community](https://github.com/SagoraAI) · Status: v0.2.0 released (M0–M3 complete, M4 core complete, see [Project Plan](07-project-plan.md))
 
 **Mogong (墨工)** is an AI coding agent for the terminal, positioned as **vendor-neutral and protocol-first**: it is not tied to any model vendor, does not integrate the Anthropic API, and reaches DeepSeek, Qwen, Zhipu GLM, Kimi, MiniMax, SiliconFlow, OpenRouter, OpenAI, Gemini, Ollama and other models through the OpenAI-compatible protocol, plus native adapters for Ollama and Gemini.
 

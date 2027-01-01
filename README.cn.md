@@ -18,7 +18,7 @@ Node.js ≥ 20 · TypeScript · MIT-NC（禁止商用）· 状态：**v0.2.0 已
 - **预设开箱即用**：内置 DeepSeek / 通义 / GLM / Kimi / MiniMax / SiliconFlow / OpenRouter / OpenAI / Gemini / Ollama 等预设，多数导出一个 Key 环境变量就能跑；任意 OpenAI 兼容端点可自定义配置
 - **完整的 Agent 能力**：工具循环与只读工具并发、权限审批、记忆文件与跨会话记忆、Hooks、MCP（stdio / SSE / Streamable HTTP，含 OAuth / resources / prompts）、子代理、Skills 与插件、WebSearch、ACP 服务端、上下文压缩、会话恢复与 `/rewind` 回退
 - **中英双语、CJK 友好**：中英双语文档，界面与错误信息可切换语言（默认中文，可用 `language` / `MOGONG_LANG` 切英文），CJK 感知的 token 估算
-- **轻量可控**：运行时只依赖 `ink`、`react`、`zod`；无厂商 SDK、无遥测、BYOK
+- **轻量可控**：运行时只依赖 `ink`、`react`、`zod`、`string-width`、`wrap-ansi` 五个包；无厂商 SDK、无遥测、BYOK
 
 ## 快速上手
 
@@ -63,6 +63,8 @@ export DEEPSEEK_API_KEY=sk-...
 
 Web 搜索：导出 `TAVILY_API_KEY` 或 `BRAVE_API_KEY`（或在 `settings.json` 设置 `webSearch`），模型即可使用内置 `WebSearch` 工具。
 
+状态行：在 `settings.json` 里配置 `statusLine` 可以更换 TUI 底部状态行 —— `{ "type": "builtin", "balance": { "apiUrl": "https://api.deepseek.com/user/balance" } }` 使用内建 HUD（本轮费用 / 缓存命中 / 会话累计 / 账户余额），`{ "type": "command", "command": "./examples/statusline/statusline.sh" }` 则把状态 JSON 从 stdin 交给外部命令、用它的 stdout 当状态行。详见[技术架构 · 配置](docs/05-technical-architecture.cn.md) 与 `examples/settings.example.json`。
+
 ### 3. 运行
 
 ```bash
@@ -77,7 +79,9 @@ mogong plugin list                       # 插件管理（list / search / add / 
 mogong acp                               # 作为 ACP 服务端供编辑器 / IDE 接入
 ```
 
-交互模式下：Enter 发送，行尾 `\` + Enter 换行，Tab 补全 slash 命令；Esc / Ctrl+C 中断；需要授权时 `y` 允许一次、`a` 本次会话总是允许、`n` 拒绝；`/help` 查看全部命令（`/compact`、`/model`、`/sessions`、`/resume`、`/permissions`、`/cost`、`/remember`、`/rewind`、`/init`、`/clear`、`/exit`）。
+交互模式下：Enter 发送，行尾 `\` + Enter 换行，Tab 补全 slash 命令；Esc / Ctrl+C 中断；需要授权时 `y` 允许一次、`a` 本次会话总是允许、`n` 拒绝；`/help` 查看全部命令（`/compact`、`/model`、`/sessions`、`/resume`、`/permissions`、`/cost`、`/copy`、`/remember`、`/rewind`、`/init`、`/clear`、`/exit`）。
+
+TUI 交互：同一回合里已完成的工具调用与思考折叠成一行摘要，单击转录区任意位置或 `Ctrl+O` 展开明细（明细里 `Ctrl+E` 切换全部展开 ↔ 折叠预览，`Esc` / `q` 退出）；`Shift+Tab` 循环权限模式、`Alt+P` 模型选择器、`Ctrl+R` 增量历史搜索、`Ctrl+T` 显隐待办、`Ctrl+L` 清屏重绘、`Ctrl+B` 把运行中的前台 Bash 转入后台；`PgUp` / `PgDn`、鼠标滚轮与 `Ctrl+Home` / `Ctrl+End` 滚动转录视口；鼠标拖选自动复制、右键复制或粘贴、`Ctrl+V` 粘贴剪贴板（多行文本折叠为占位符）；助手回复按 Markdown 渲染。键位可在 `~/.mogong/keybindings.json` 自定义。
 
 权限模式（`--permission-mode`）：`default`（副作用操作需审批）· `acceptEdits`（自动放行文件编辑）· `plan`（只读）· `bypassPermissions`（除硬拒绝外全部放行）。
 
@@ -112,7 +116,7 @@ cd /tmp/mogong-demo && mogong -p "打个招呼"
 npm run dev         # 用 tsx 直接运行 src/cli.ts
 npm run lint        # Biome lint + format 检查
 npm run typecheck
-npm test            # 157 个 vitest 用例（19 个测试文件）；不访问网络、不需要真实 API Key
+npm test            # 31 个 vitest 测试文件；不访问网络、不需要真实 API Key
 npm run build
 npm run demo:cast   # 可选：用 mock 会话生成 asciinema .cast 演示
 npm run smoke -- --provider deepseek --model deepseek-chat   # 可选：用真实 Key 冒烟一个厂商端点

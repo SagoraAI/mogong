@@ -1,6 +1,6 @@
 # 3. Product Architecture
 
-> Mogong design docs · Part 3 of 7 · v0.2 (2026-12-30) · [中文](03-product-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§3.x)
+> Mogong design docs · Part 3 of 7 · v0.2.0 (2027-01-01) · [中文](03-product-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§3.x)
 
 ## 3.1 Product Surfaces
 
@@ -9,12 +9,15 @@
                        │          Mogong (product)        │
                        └──────────────────────────────────┘
          ┌──────────────────────┬──────────────────────────┐
-         │   Interactive TUI    │     Headless automation  │
-         │  mogong              │  mogong -p ... --output- │
-         │  chat · approval ·   │  format text|json        │
-         │  status bar          │                          │
+         │  Interactive TUI     │  Headless automation     │
+         │  mogong              │  mogong -p ...           │
+         │  chat · approval ·   │  --output-format         │
+         │  status bar          │  text|json|stream-json   │
          └──────────────────────┴──────────────────────────┘
-            Capabilities (one core, both entry points)
+        ┌──────────────────────────────────────────────────┐
+        │  ACP server  mogong acp (for editors / IDEs)     │
+        └──────────────────────────────────────────────────┘
+            Capabilities (one core, all three entry points)
    ┌──────────────┬──────────────┬──────────────┬───────────────┐
    │ Model access │ Coding tools │ Safety &     │ Context /     │
    │ presets +    │ 10 built-in  │ permissions  │ memory        │
@@ -32,7 +35,8 @@
 | Surface             | Vehicle                                                                                        | Description                                       |
 | ------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | Interactive session | TUI                                                                                            | Chat, tool activity, approvals, status bar, todos |
-| Non-interactive     | `-p` / `--output-format`                                                                       | Scripts, CI, pipelines                            |
+| Non-interactive     | `-p` / `--output-format` (`text` / `json` / `stream-json`)                                     | Scripts, CI, pipelines, IDE event consumption     |
+| ACP server          | `mogong acp` (stdio NDJSON JSON-RPC)                                                           | Editor / IDE integration on the same event stream |
 | Commands            | Built-in `/help` etc. + `.mogong/commands/*.md`                                                | In-session shortcuts and team prompt templates    |
 | Configuration       | `~/.mogong/settings.json`, `.mogong/settings.json`, `.mogong/settings.local.json`, `.mcp.json` | Models, permissions, hooks, MCP                   |
 | Project conventions | `MOGONG.md` (also reads `AGENTS.md` / `CLAUDE.md`)                                             | Project and global memory                         |
@@ -130,6 +134,7 @@ Keybindings can be customized in `~/.mogong/keybindings.json` (format: `[{ "cont
 
 - `text`: answer streams to **stdout**; tool start/end, compaction, notices go to **stderr**
 - `json`: stdout receives a single JSON object at the end only; progress logs go to stderr
+- `stream-json`: stdout emits NDJSON events (one JSON object per line) for incremental consumption by scripts / IDEs; progress logs still go to stderr
 - Exit codes: success 0; runtime error 1; argument/config error 1 (message on stderr)
 
 ## 3.4 Extension Product System
@@ -167,6 +172,7 @@ your-project/
 ├── skills/<name>/SKILL.md    user skills
 ├── plugins/<name>/           user plugins (plugin.json)
 ├── mcp-auth/*.json           MCP OAuth token cache (0600)
+├── keybindings.json          custom keybindings ({ context, bindings } blocks)
 └── projects/<basename>-<hash>/
     ├── MEMORY.md             cross-session project memory (/remember)
     └── <sessionId>.jsonl     session log (append-only)

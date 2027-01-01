@@ -1,6 +1,6 @@
 # 厂商端点兼容性
 
-> 墨工 Mogong 设计文档 · v0.2（2026-12-30）· [English](providers.md) · [返回文档索引](index.cn.md)
+> 墨工 Mogong 设计文档 · v0.2.0（2027-01-01）· [English](providers.md) · [返回文档索引](index.cn.md)
 
 墨工只通过 **OpenAI 兼容协议**或内置的**原生适配器**接入模型。本页列出内置预设、用于抹平端点差异的 profile 开关，以及已在真实端点验证过的结果。
 

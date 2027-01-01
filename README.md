@@ -18,7 +18,7 @@ Highlights:
 - **Presets out of the box**: DeepSeek / Qwen / GLM / Kimi / MiniMax / SiliconFlow / OpenRouter / OpenAI / Gemini / Ollama — most work by exporting a single API key env var; any OpenAI-compatible endpoint can be added via config
 - **Complete agent capabilities**: tool loop with parallel read-only tools, permission approvals, memory files and cross-session memory, hooks, MCP (stdio / SSE / Streamable HTTP with OAuth / resources / prompts), subagents, Skills and plugins, WebSearch, an ACP server, context compaction, session resume and `/rewind`
 - **Bilingual and CJK-aware**: English and Chinese docs, switchable interface language (Chinese default; English via `language` / `MOGONG_LANG`), CJK-aware token estimation
-- **Lightweight and auditable**: only `ink`, `react`, `zod` at runtime; no vendor SDKs, no telemetry, BYOK
+- **Lightweight and auditable**: only five packages at runtime (`ink`, `react`, `zod`, `string-width`, `wrap-ansi`); no vendor SDKs, no telemetry, BYOK
 
 ## Quick Start
 
@@ -63,6 +63,8 @@ export DEEPSEEK_API_KEY=sk-...
 
 Web search: export `TAVILY_API_KEY` or `BRAVE_API_KEY` (or configure `webSearch` in `settings.json`) and the model can use the built-in `WebSearch` tool. Check the resolved config with `mogong config`.
 
+Status line: configure `statusLine` in `settings.json` to replace the TUI's bottom status bar — `{ "type": "builtin", "balance": { "apiUrl": "https://api.deepseek.com/user/balance" } }` uses the built-in HUD (turn cost / cache hit / session total / account balance), while `{ "type": "command", "command": "./examples/statusline/statusline.sh" }` pipes the state JSON to an external command on stdin and uses its stdout as the status line. See [Technical Architecture · Configuration](docs/05-technical-architecture.md) and `examples/settings.example.json`.
+
 ### 3. Run
 
 ```bash
@@ -77,7 +79,9 @@ mogong plugin list                             # plugin management (list / searc
 mogong acp                                     # run as an ACP server for editors / IDEs
 ```
 
-In interactive mode: Enter sends, a trailing `\` + Enter inserts a newline, Tab completes slash commands; Esc / Ctrl+C interrupts; when approval is needed `y` allows once, `a` always allows for this session, `n` denies; `/help` lists all commands (`/compact`, `/model`, `/sessions`, `/resume`, `/permissions`, `/cost`, `/remember`, `/rewind`, `/init`, `/clear`, `/exit`).
+In interactive mode: Enter sends, a trailing `\` + Enter inserts a newline, Tab completes slash commands; Esc / Ctrl+C interrupts; when approval is needed `y` allows once, `a` always allows for this session, `n` denies; `/help` lists all commands (`/compact`, `/model`, `/sessions`, `/resume`, `/permissions`, `/cost`, `/copy`, `/remember`, `/rewind`, `/init`, `/clear`, `/exit`).
+
+TUI interactions: completed tool calls and thinking within a turn fold into a single summary line — click anywhere in the transcript or press `Ctrl+O` to expand the detailed view (in the detailed view `Ctrl+E` toggles expand-all ↔ collapsed previews and `Esc` / `q` exits); `Shift+Tab` cycles permission modes, `Alt+P` opens the model picker, `Ctrl+R` incremental history search, `Ctrl+T` shows/hides todos, `Ctrl+L` clears and redraws the screen, `Ctrl+B` moves the running foreground Bash command to the background; `PgUp` / `PgDn`, mouse wheel and `Ctrl+Home` / `Ctrl+End` scroll the transcript viewport; mouse drag selects and copies, right-click copies or pastes, `Ctrl+V` pastes the clipboard (multi-line text collapses to a placeholder); assistant replies render as Markdown. Keybindings are customizable in `~/.mogong/keybindings.json`.
 
 Permission modes (`--permission-mode`): `default` (ask before side effects) · `acceptEdits` (auto-allow file edits) · `plan` (read-only) · `bypassPermissions` (allow everything except hard denials).
 
@@ -114,7 +118,7 @@ They cover: Project Vision, Functional Requirements, Product Architecture, Techn
 npm run dev         # run src/cli.ts directly with tsx
 npm run lint        # Biome lint + format check
 npm run typecheck
-npm test            # 157 vitest cases in 19 test files; no network or real API keys needed
+npm test            # 31 vitest test files; no network or real API keys needed
 npm run build
 npm run demo:cast   # optional: generate an asciinema .cast demo from a mock session
 npm run smoke -- --provider deepseek --model deepseek-chat   # optional: real-endpoint check with your own key

@@ -1,6 +1,6 @@
 # 6. Design Planning
 
-> Mogong design docs · Part 6 of 7 · v0.2 (2026-12-30) · [中文](06-design-planning.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§6.x)
+> Mogong design docs · Part 6 of 7 · v0.2.0 (2027-01-01) · [中文](06-design-planning.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§6.x)
 
 ## 6.1 Key Design Decisions (ADR Summary)
 
@@ -15,12 +15,12 @@
 | D7 | Two-level compaction: micro (clear old tool_result) → full (LLM summary) | Summary only / truncation only | Cheap cleanup runs first, avoiding frequent paid summaries | Two code paths to maintain |
 | D8 | No Anthropic adapter | Support the Anthropic protocol | Project positioning: vendor-neutral, not bound to Claude | Cannot talk to Anthropic directly; but also carries no compatibility baggage for it |
 | D9 | Native `fetch` + hand-written SSE | Use the `openai` SDK | Control over retries, tolerance and request body; supports any compatible endpoint and custom headers | ~100 lines of parser code plus tests |
-| D10 | Runtime dependencies only ink / react / zod | Add commander, chalk, globby, … | Small install, easy audit, low supply-chain risk | A little self-implementation (arg parsing, glob, colors from Ink) |
+| D10 | Runtime dependencies only ink / react / zod (since v0.2.0 these are ink / react / zod / `string-width` / `wrap-ansi` — five packages, the last two used for CJK-aware wrapping) | Add commander, chalk, globby, … | Small install, easy audit, low supply-chain risk | A little self-implementation (arg parsing, glob, colors from Ink) |
 | D11 | Subagents have isolated context and return only their final text | Share the main conversation context | Avoids context blow-up; enables parallelism later; concise results | Subagents can't see main-session details, so the prompt must be self-contained |
-| D12 | TUI uses a `<Static>` area + dynamic area | Full redraw | Long sessions stay responsive; history goes into terminal scrollback naturally | Streaming content is "frozen" only when complete |
+| D12 | TUI uses a `<Static>` area + dynamic area — **superseded as of v0.2.0**: the TUI now uses an in-app scroll viewport (`ink/components/ScrollBox.tsx` + the `virtualItemRange` virtual render window) and folds each turn's work into a single-line summary with detail expanded on demand, see [Technical Architecture §5.10](05-technical-architecture.md); the trade-off is that native terminal scrollback no longer contains the transcript and PgUp/PgDn scroll in-app | Full redraw | Long sessions stay responsive; history goes into terminal scrollback naturally | Streaming content is "frozen" only when complete |
 | D13 | Hand-written argument parsing and subcommands | commander / yargs | Few flags; zero dependencies | Option parsing tests must be maintained by hand |
 | D14 | Plugins are directories with a declarative `plugin.json` manifest | npm packages / JS runtime loading | Zero dependencies, auditable, language-agnostic; plugins extend commands / Skills / hooks / MCP config only | Cannot define custom tools in code; capabilities bounded by manifest fields |
-| D15 | ACP server over stdio NDJSON JSON-RPC reusing AgentRuntime | A dedicated IDE plugin/protocol | Shares one event stream with TUI / print; approvals map to `session/request_permission` | Advanced capabilities (loadSession, terminal, remote fs proxy) come later |
+| D15 | ACP server over stdio NDJSON JSON-RPC reusing AgentRuntime | A dedicated IDE plugin/protocol | Shares one event stream with TUI / print; approvals map to `session/request_permission`; `session/load` persists the session under the id the client knows and replays history | Terminal and remote fs proxy capabilities come later |
 | D16 | MCP OAuth uses standard discovery + PKCE + a local token directory | Requiring users to paste tokens | No extra state beyond the client registration/token cache; transparent refresh; manual URL copy works without a browser | Verified only against a mock OAuth server; no real third-party service integration test yet |
 
 ## 6.2 UX Conventions

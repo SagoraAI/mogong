@@ -1,6 +1,6 @@
 # 4. Technical Requirements
 
-> Mogong design docs · Part 4 of 7 · v0.2 (2026-12-30) · [中文](04-technical-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§4.x)
+> Mogong design docs · Part 4 of 7 · v0.2.0 (2027-01-01) · [中文](04-technical-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§4.x)
 
 ## 4.1 Runtime Environment & Constraints
 
@@ -10,7 +10,7 @@
 - **Hard constraints**:
   - No Anthropic API adapter, no `@anthropic-ai/sdk`
   - No model vendor SDKs of any kind; the OpenAI-compatible protocol uses native `fetch` + hand-written SSE parsing
-  - Runtime dependencies only `ink`, `react`, `zod` (dev: `typescript`, `tsx`, `vitest`, type packages)
+  - Runtime dependencies only five packages: `ink`, `react`, `zod`, `string-width`, `wrap-ansi` (dev: `typescript`, `tsx`, `vitest`, type packages)
   - No native compilation or extra binaries required
 
 ## 4.2 Non-Functional Requirements
@@ -33,6 +33,7 @@
 |---|---|---|
 | `ink` + `react` | TUI rendering | Imported only by the UI layer; the print path does not load them (dynamic import on demand) |
 | `zod` | Tool input schemas & validation | Used only by the tool layer; `z.toJSONSchema` generates model-visible schema |
+| `string-width` + `wrap-ansi` | terminal display width and width-aware wrapping (CJK wide chars, Markdown rendering, transcript row-height estimation) | Used only by the UI/layout layer; no dependency bloat |
 | Node built-ins | `fs`, `path`, `child_process`, `crypto`, `os`, etc. | No third-party replacements |
 
 ## 4.4 OpenAI-Compatible Endpoint Compatibility Matrix

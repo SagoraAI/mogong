@@ -8,6 +8,7 @@ Copy-paste starting points. Nothing here is loaded automatically.
 | `commands/review.md` | A custom slash command using `$ARGUMENTS` | `.mogong/commands/review.md` in your project |
 | `hooks/block-dangerous.sh` | `PreToolUse` hook that blocks force-pushes via a JSON `decision` | Reference it from `hooks.PreToolUse` in `settings.json` |
 | `hooks/lint-changed.sh` | `PostToolUse` hook that returns `additionalContext` | Reference it from `hooks.PostToolUse` in `settings.json` |
+| `statusline/statusline.sh` | `statusLine.command` that renders the state JSON from stdin as one line | Reference it from `statusLine.command` in `settings.json` |
 | `mock/script.json` | Scripted `mock` provider turns (todos → Write → text) | Point `providers.mock.scriptPath` at it |
 
 ## 1. Settings
@@ -19,6 +20,20 @@ chmod +x examples/hooks/*.sh     # hooks are invoked as commands
 ```
 
 Hook commands in `settings.example.json` use `./examples/hooks/...`, relative to the project directory the agent runs in — adjust the paths if you copy the scripts elsewhere.
+
+## 1.1 Status line
+
+`settings.example.json` ships a `statusLine` block using the built-in HUD (`"type": "builtin"`) with a DeepSeek balance endpoint. To drive the status line from a script instead:
+
+```jsonc
+"statusLine": {
+  "type": "command",
+  "command": "./examples/statusline/statusline.sh",
+  "timeout": 3
+}
+```
+
+The script receives the state JSON on stdin (see [Technical Architecture §5.11.2](../docs/05-technical-architecture.md)) and prints the status line to stdout — see `examples/statusline/statusline.sh`.
 
 ## 2. Custom command
 

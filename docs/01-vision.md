@@ -1,6 +1,6 @@
 # 1. Project Vision
 
-> Mogong design docs · Part 1 of 7 · v0.2 (2026-12-30) · [中文](01-vision.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§1.x)
+> Mogong design docs · Part 1 of 7 · v0.2.0 (2027-01-01) · [中文](01-vision.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§1.x)
 
 ## 1.1 Background & Problem
 
@@ -41,7 +41,7 @@ The name "墨工" (Mògōng) comes from the artisans of the Mohist school: logic
 2. **Terminal-agnostic core**: the TUI and `--print` are just different consumers of the event stream; there is only one loop
 3. **Configuration over code**: adding a model service is a config change (profile), not code
 4. **Safe by default**: side-effecting operations require confirmation by default; path escapes and dangerous commands are covered by hard rules
-5. **Few dependencies**: runtime depends only on `ink`, `react`, `zod`; HTTP and SSE are hand-written on native `fetch`
+5. **Few dependencies**: runtime depends only on five packages (`ink`, `react`, `zod`, `string-width`, `wrap-ansi`); HTTP and SSE are hand-written on native `fetch`
 6. **Append-only persistence**: the session log is append-only; compaction is itself an event in the log
 
 ## 1.6 Non-Goals

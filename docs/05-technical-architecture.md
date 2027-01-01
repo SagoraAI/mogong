@@ -1,19 +1,23 @@
 # 5. Technical Architecture
 
-> Mogong design docs · Part 5 of 7 · v0.2 (2026-12-30) · [中文](05-technical-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§5.x)
+> Mogong design docs · Part 5 of 7 · v0.2.0 (2027-01-01) · [中文](05-technical-architecture.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§5.x)
 
 ## 5.1 Layered Architecture
 
 ```
-┌──────────────────── Entry layer (src/cli.ts) ────────────────┐
-│  arg parsing · subcommands (sessions/config/mcp) · config    │
-│  loading · bootstrap                                         │
-└───────────────┬────────────────────────────┬────────────────┘
-       Ink TUI (ui/app.tsx)           headless (ui/print.ts)
-       - static history + dynamic area   - text / json output
-       - approval box / input / status   - tool logs on stderr
-                │   both consume only the AgentEvent stream  │
-┌───────────────▼────────────────────────────▼────────────────┐
+┌────────── Entry layer (src/cli.ts) ──────────────────────────┐
+│  arg parsing · config loading & merge · bootstrap            │
+│  subcommands: sessions / config / mcp / plugin / acp         │
+└──┬──────────────────────┬─────────────────┬──────────────────┘
+   │                      │                 │
+   Ink TUI                headless          ACP server
+   (ui/app.tsx)           (ui/print.ts)     (acp/server.ts)
+   - scroll viewport      - text / json /   - session/update
+     (folded <-> detail)    stream-json       events
+   - approval / input     - logs on stderr  - editors / IDEs
+   │                      │                 │
+   └── all three consume only the AgentEvent stream ──┘
+┌──▼──────────────────────▼─────────────────▼──────────────────┐
 │                Agent Runtime (agent/runtime.ts)             │
 │  holds: history · usage totals · provider/model ·           │
 │         permissions · tools                                 │
@@ -39,7 +43,7 @@
 └─────────────────┘  └──────────────────┘  └──────────────────┘
 ```
 
-Dependencies point strictly downward: `ui → agent → {providers, tools, permissions, hooks, mcp, session, config} → core`. `core` depends on nothing; `providers` only depends on `core` + `config` types.
+Dependencies point downward for the most part: `ui → agent → {providers, tools, permissions, hooks, mcp, session, config} → core`; `core` depends on no other module. Known cross-layer exceptions (none of which form a runtime cycle): `providers` uses `config/settings` at runtime (`resolveApiKey` / `isLocalBaseUrl`), not types only; `config/settings` depends on `i18n` and type-only imports `mcp/oauth`; `mcp` reuses `parseSSE` from `providers/sse` and depends on `tools/types` plus a type-only import of `commands/registry`; `tools` and `agent` both depend on `tasks/background` (and `agent` also on `plugins/registry`); `ui` additionally depends directly on `tools` (tool result rendering), `permissions`, `commands`, `tasks`, `config` and `utils`. `agent` never imports `mcp`, so there is no `agent ↔ mcp` cycle. There are three consumers of `AgentEvent`: the TUI, headless (`ui/print.ts`) and the ACP server (`acp/server.ts`).
 
 ## 5.2 Core Data Model (`src/core/`)
 
@@ -605,11 +609,12 @@ A plugin is a directory with a `plugin.json` manifest at `.mogong/plugins/<dir>/
 
 `mogong acp` serves the Agent Client Protocol to editors / IDEs as NDJSON JSON-RPC 2.0 over stdio:
 
-- Requests: `initialize` (returns `protocolVersion: 1`, `agentCapabilities: { loadSession: false, promptCapabilities: { image: false, audio: false, embeddedContext: false } }`, `agentInfo`), `session/new` (loads settings / plugins / MCP for the cwd, resolves the model and creates an `AgentRuntime`, returns `sessionId`; merges ACP `mcpServers`), `session/prompt` (extracts text / resource_link / resource blocks, runs `runtime.send`, returns `{ stopReason }` one of `end_turn | max_tokens | max_turn_requests | refusal | cancelled`), `session/cancel` (notification, calls `runtime.abort()`)
+- Requests: `initialize` (returns `protocolVersion: 1`, `agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: false } }`, `agentInfo`), `session/new` (loads settings / plugins / MCP for the cwd, resolves the model and creates an `AgentRuntime`, returns `sessionId`; merges ACP `mcpServers`), `session/load` (matches `sessionId` exactly in the project sessions directory of `<cwd>`, restores the session from disk and replays its history — user messages as `user_message_chunk`, assistant text as `agent_message_chunk` — then returns `{}`; ids only, no file paths, unknown ids yield -32602), `session/prompt` (extracts text / resource_link / resource blocks, runs `runtime.send`, returns `{ stopReason }` one of `end_turn | max_tokens | max_turn_requests | refusal | cancelled`), `session/cancel` (notification, calls `runtime.abort()`)
 - Notifications: `session/update` — `agent_message_chunk` / `agent_thought_chunk` (text/thinking deltas and notices), `tool_call` (`toolCallId = tool_use id`, kind mapping: Bash→execute, Write/Edit→edit, Read/WebFetch→read, Glob/Grep/WebSearch→search), `tool_call_update` (completed / failed with a content preview and `rawOutput`), `plan` (from TodoWrite)
 - Approvals: `AgentRuntime.approver` sends `session/request_permission` to the client (options `allow_once` / `allow_always` / `reject_once`) and maps the client's `outcome.selected.optionId` to approved / always / rejected; `outcome.cancelled` counts as rejected
+- Client terminal proxy (`src/acp/terminal.ts`): when `initialize` declares `clientCapabilities.terminal: true`, each session's Bash tool is replaced by `createClientTerminalBashTool` — same name and input schema (`command`, `timeout`, `description`), but commands run in the client's terminal through `terminal/create` (platform shell wrapper: `/bin/bash -c <cmd>` on POSIX, `cmd /d /s /c <cmd>` on Windows; params `{ sessionId, command, args, cwd, env: [{ name, value }] with MOGONG_SESSION_ID, outputByteLimit }`), then `terminal/wait_for_exit` and `terminal/output`, releasing with `terminal/release`. On `timeout` (default 120s) or abort it sends `terminal/kill` and gives the client a 1.5s grace window to report the exit status. Output is capped at 30000 chars (middle elided) and the tool result matches local Bash (`Exit code: N` + `output:`); `run_in_background` is not supported. Without the `terminal` capability the local Bash tool is used and no `terminal/*` request is sent
 - Concurrency & shutdown: input lines are dispatched without blocking (so `session/cancel` and client responses are handled while a prompt runs); after stdin ends, in-flight requests finish writing their responses before sessions and MCP connections close
-- Not implemented: `session/load`, terminal execution proxy, client fs proxy (file tools operate locally in the session cwd)
+- Not implemented: client fs proxy (file tools operate locally in the session cwd)
 
 ## 5.9 Session Storage (`src/session/store.ts`)
 
@@ -622,8 +627,10 @@ A plugin is a directory with a `plugin.json` manifest at `.mogong/plugins/<dir>/
 ├── commands/                   # global custom commands
 └── projects/
     └── <basename>-<sha1(realpath(cwd)).slice(0,8)>/
-        └── <sessionId>.jsonl   # one file per session (sessionId = timestamp + random)
+        └── <sessionId>.jsonl   # one file per session (sessionId = timestamp + random; ACP uses sess_<12 hex>)
 ```
+
+`SessionStore.create(cwd, provider, model, id?)` accepts an explicit session id (`[A-Za-z0-9_-]` only, otherwise a random id) — ACP's `session/new` uses it so the on-disk session id equals the `sessionId` exposed to the client, which lets `session/load` find the session again by id.
 
 ### 5.9.2 JSONL Entries
 
@@ -658,7 +665,7 @@ Layout and display conventions are in §3.3. Implementation notes:
 - Transcript viewport: completed items are rendered in an in-app scrollable viewport (fixed height, `overflow="hidden"`, inner `marginTop` shifts by the scroll offset) instead of Ink `<Static>` scrollback; only the items intersecting the visible row range are rendered. The dynamic area below it holds the streaming assistant message / running tool / spinner, input area and status bar (row counts shared with the layout via `itemRows` / `liveRows` / `statusRows`)
 - Scrolling (`ui/ink/scrollBox.ts` + `hooks/useTranscriptViewport.ts`; viewport rendering in `components/transcript/TranscriptViewport.tsx`): sticky-follow at the bottom; `PageUp`/`PageDown` (one page minus one row), mouse wheel (SGR DECSET 1002 + 1006, 3 rows per tick), `Ctrl+Home` top, `Ctrl+End` bottom; when scrolled up a hint row appears directly below the viewport — `Jump to bottom · Ctrl+End` / `回到底部 · Ctrl+End`, or `N new messages · …` when user/assistant messages arrived while scrolled up (counted on `pushItem`), and a left click on that row also jumps to bottom. Sending a message jumps back to the bottom and resumes following; `/clear` resets the scroll state
 - Selection & copy (`ui/ink/selection.ts` + `hooks/useTextSelection.ts` + `components/transcript/SelectionHighlight.tsx` + `utils/clipboard.ts`): dragging with the left button over the transcript creates a selection (cell-column aware, CJK-width compatible) rendered as an inverse-video overlay positioned with absolute `marginTop`/`marginLeft` inside the clipped viewport; releasing copies the selected text and flashes `Copied N chars` / `已复制 N 字符` in the status bar for 2s; right-click copies the current selection again, or with no selection pastes the clipboard text through the same paste path as `Ctrl+V` (empty clipboard flashes a notice); `Ctrl+C` with an active selection copies it and clears the selection (instead of clearing the input / exiting), and any other key (typing, paste, …) clears the selection; the selection is mirrored in a ref so fast drags whose press/motion/release arrive in one input chunk still copy on release; a plain click or `Esc` clears the selection (single-cell click never copies); plain text lines come from `itemPlainLines()` which mirrors `ItemView` exactly (`itemRows` derives from it). Clipboard strategy: local session prefers native tools (macOS `pbcopy`, Windows `clip`, Linux `wl-copy` / `xclip` / `xsel`), tmux sessions use `tmux load-buffer -w -` (fallback `load-buffer`), otherwise OSC 52 (`ESC]52;c;<base64>ST`, DCS-passthrough wrapped inside tmux); SSH sessions skip native tools. `/copy [n]` copies the n-th last assistant reply from runtime history
-- Condensed session display (`buildDisplayItems` / `summaryText`): by default (`expandAll=false`) consecutive `tool` items and thinking-only `assistant` items within a turn fold into a `summary` item (negative id `-lastWorkItemId` for stable row/plain-line cache keys), counting tools by category (Read → files read, Grep → patterns searched, Glob → directories listed, Edit/Write → files edited, Bash → shell commands, others → tools called; `status === 'error'` counts as failed). Thinking time is accumulated per phase into `assistant.thinkingMs` (started by `thinking_delta`, closed and carried over on `message` / `tool_start`) and rendered in fixed English wording (never translated). The activity line is `  <clauses joined by ", ">[ · N failed]` — not dimmed while its turn is active (`active`), dimmed after completion, failure part in red; tool/thinking items and interstitial assistant text (text followed by later tool/thinking work in the same turn) are hidden in condensed mode without breaking the summary, while the final response text stays (with thinking stripped). Left-clicking anywhere in the transcript or pressing `Ctrl+O` toggles `expandAll` between the summary view and the full detailed view (clearing row/plain-line caches); in the detailed view clicking an expandable item expands/collapses its tool output or thinking individually (anchoring the viewport top), while clicking elsewhere folds back to the condensed view. In condensed mode `LiveView` hides streaming thinking text (`showThinking={expandAll}`) while the running tool stays live below the summary; running-status spinner frames (macOS `· ✢ ✳ ✶ ✻ ✽`, Linux `· ✢ * ✶ ✻ ✽`) and the English verb list has 193 verbs, including Infusing / Julienning)
+- Condensed session display (`buildDisplayItems` / `summaryText`): by default (`expandAll=false`) consecutive `tool` items and thinking-only `assistant` items within a turn fold into a `summary` item (negative id `-lastWorkItemId` for stable row/plain-line cache keys), counting tools by category (Read → files read, Grep → patterns searched, Glob → directories listed, Edit/Write → files edited, Bash → shell commands, others → tools called; `status === 'error'` counts as failed). Thinking time is accumulated per phase into `assistant.thinkingMs` (started by `thinking_delta`, closed and carried over on `message` / `tool_start`) and rendered in fixed English wording (never translated). The activity line is `  <clauses joined by ", ">[ · N failed]` — not dimmed while its turn is active (`active`), dimmed after completion, failure part in red; tool/thinking items and interstitial assistant text (text followed by later tool/thinking work in the same turn) are hidden in condensed mode without breaking the summary, while the final response text stays (with thinking stripped). Left-clicking anywhere in the transcript or pressing `Ctrl+O` toggles `expandAll` between the summary view and the full detailed view (clearing row/plain-line caches); in the detailed view clicking an expandable item expands/collapses its tool output or thinking individually (anchoring the viewport top), while clicking elsewhere folds back to the condensed view. In condensed mode `LiveView` hides streaming thinking text (`showThinking={expandAll}`) while the running tool stays live below the summary; running-status spinner frames (macOS `· ✢ ✳ ✶ ✻ ✽`, Linux `· ✢ * ✶ ✻ ✽`) and the English verb list has 187 verbs, including Infusing / Julienning)
 - Turn completion line (`completion` item / `completionText` / `completionVerbFor` / `formatDoneTime`): `runAgentTurn` records `turnDoneReasonRef` from the `done` event; in `finally`, when the reason is `completed` or `max_turns` and `turnStartRef` is valid, it deterministically picks a verb from `TURN_COMPLETION_VERBS` (Baked / Brewed / Churned / Cogitated / Cooked / Crunched / Sautéed / Worked) using an FNV-1a 32-bit hash of `runtime.sessionId:turnSeq` and pushes a `completion` item (`durationMs = endedAt - startedAt`, `doneAt = endedAt`); it renders as the dim line `✻ <Verb> for <duration> · done <H:MM>` (`formatElapsedSeconds` + local 24-hour `H:MM`), a non-work item kept in both condensed and detailed views after the final reply
 - Background commands (`BackgroundTaskManager` in `tasks/background.ts` + `tools/BashTool/index.ts`): the Bash input adds `run_in_background` (returns `Command running in the background with ID: bash_N` immediately; `ToolResult.display = "Running in the background"` is used for the TUI preview while the model still sees the full content); background tasks are registered via `BackgroundTaskManager.register()` and `handle.finish(exitCode, output)` marks them `completed`/`failed` and notifies subscribers on process close. A foreground Bash registers a `ForegroundBash` entry; pressing `Ctrl+B` during it calls `runtime.moveForegroundBashToBackground()` → `detachForeground()` → converts the same child into a background task and resolves the tool result immediately so the model continues. LiveView shows `     (ctrl+b to run in background)` below a running Bash. The TUI subscribes to `runtime.backgroundTasks`: on completion it pushes a `background` item (`backgroundText()` renders `Background command "<description>" completed (exit code 0)` / `failed with exit code N`, a non-work item that breaks activity-line groups); when idle it automatically starts the next turn (`runAgentTurn(..., { hiddenUser: true })`, no `❯` user message) handing `[Background command ...]` plus the command and output tail to the model; when busy the notification is queued in `pendingBackgroundRef` and processed after the current turn.
 - Markdown rendering (`utils/markdown.ts` + `components/MarkdownView.tsx`): a lightweight self-contained Markdown parser/layout that emits per-line styled `MdSpan`s (`MdStyle`: bold/italic/underline/dim/color). `hasMarkdownSyntax()` checks for syntax; without syntax the assistant body keeps the original `<Text>` + `wrapToLines` fast path (preserving existing tests/wrapping). Blocks: fenced code blocks (` ``` `/`~~~`, gray, hard-wrapped), headings (`#`–`######` with `#` removed; h1 bold+italic+underline, others bold), horizontal rules, aligned tables (`| a | b |` + `|---|` separator), blockquotes (`│ ` dim bar + italic, bar kept on continuation lines), unordered/ordered/task lists (`- `, `1. `, `☐`/`☑`, nested by indent, hanging indents on wrap; prefix cells excluded from break candidates), paragraphs (line breaks kept); inline bold, italic (snake_case identifiers not misread), inline code (yellow), `[text](url)` (cyan underlined, text only), images, backslash escapes, no strikethrough. `wrapMdSpans()` wraps by terminal display width (`string-width`, CJK double-width) preserving styles; `layoutMarkdown()` inserts blank lines between blocks and trims leading/trailing blanks; `MarkdownView` renders each line as nested styled `<Text>` inside `<Text wrap="truncate-end">`; `itemPlainLines()` uses `markdownPlainLines()` from the same layout for selection/copy and exact row parity; `LiveView`/`liveRows` use the Markdown layout for streaming assistant text too; `ItemView` uses `MarkdownView` when `hasMarkdownSyntax` is true
@@ -734,7 +741,31 @@ Load order (later overrides earlier):
 5. Environment variables: `MOGONG_HOME`, `MOGONG_PROVIDER`, `MOGONG_MODEL`, `MOGONG_PERMISSION_MODE`, `MOGONG_API_KEY`, `MOGONG_LANG`, `MOGONG_PLUGIN_REGISTRY`
 6. CLI flags
 
-Merge rules: scalars are overridden; `providers.<name>` merges field by field (`headers`, `extraBody` merge by key); `permissions.{allow,deny,ask}` arrays concatenate; `hooks.<event>` arrays concatenate; `mcpServers` override by server name; `env` merges by key.
+Merge rules: scalars are overridden; `providers.<name>` merges field by field (`headers`, `extraBody` merge by key); `permissions.{allow,deny,ask}` arrays concatenate; `hooks.<event>` arrays concatenate; `mcpServers` override by server name; `env` merges by key; `statusLine` merges field by field (`statusLine.balance` too, with `apiUrl` taken from the later file).
+
+**Status line (`statusLine`)**: the bottom status bar is rendered by `StatusBar` by default; configuring `statusLine` swaps it for the built-in HUD or an external command.
+
+```jsonc
+"statusLine": {
+  "type": "builtin",                // builtin (default) | command
+  "command": "~/.mogong/status.sh", // used when type=command: state JSON on stdin, one line on stdout
+  "timeout": 3,                     // command timeout in seconds (default 3s; the whole process group is killed)
+  "refreshInterval": 0,             // minimum seconds between command runs (default 0 = only when state changes)
+  "balance": {                      // optional: account balance in the built-in HUD
+    "apiUrl": "https://api.deepseek.com/user/balance",
+    "currency": "CNY",              // CNY (default) | USD
+    "apiKeyEnv": "DEEPSEEK_API_KEY", // defaults to the current provider's apiKeyEnv
+    "cacheSeconds": 300             // balance cache in seconds (default 300s)
+  }
+}
+```
+
+- `type: "builtin"`: a single-line HUD, in priority order (the tail is truncated by `StatusBar` when too wide): `✻ mogong v<version> · <provider>/<model> · <mode|notice> · esc 中断 · ctx <ratio>% · 本轮 <cost> · 缓存 <hit>% · 累计 <cost> · 余额 <amount> · <session id>` (labels follow the UI locale). No cost segments when the model has no price entry; no cache segment without input tokens; no balance segment without `balance`.
+- `type: "command"`: runs the command asynchronously whenever the state changes (model / session / mode / usage / context / busy flag / session id) or `refreshInterval` expires. stdin receives the state JSON (`{version, provider, model, modelLabel, mode, notice, sessionId, busy, turn, session, context, balance}`, where `turn` / `session` are `{inputTokens, outputTokens, cacheReadTokens, cacheHitRatio, cost, currency, costText}`); stdout (multiple lines joined with ` · `) becomes the whole status line. While the first run is pending or after a failure the default status bar stays in place; failures warn once (`状态行命令失败：…`) and never clear the last successful text.
+- No `statusLine`, an invalid `type` or a missing `command` keeps the default status bar and emits one warning each. The balance endpoint is cached for `cacheSeconds`; failures keep the last value and back off for 30s before retrying, warning only once.
+- Implementation in `ui/statusline/`: `types.ts` (state JSON types), `payload.ts` (`buildStatusLinePayload` / `usageStats`, reusing `estimateCost` / `formatMoney` / `pricingCurrency` from `agent/cost.ts`), `builtin.ts` (HUD text), `command.ts` (`runStatusLineCommand`: `sh -c` / `cmd /c`, JSON on stdin, process-group kill on timeout), `balance.ts` (`BalanceFetcher` + `parseBalanceResponse`, compatible with `balance_infos[].{currency,total_balance}`), `controller.ts` (`StatusLineController`: mode resolution, dedupe, run coalescing, fallback and warnings). `app.tsx` calls `controller.update()` keyed by a state fingerprint and feeds `controller.render()` into `StatusBar`'s `statusText`.
+
+The keybindings file is not part of this merge: the TUI reads `mogongHome()/keybindings.json` separately (so it honours `MOGONG_HOME`). The file holds an array of `{ context, bindings }` blocks (a single block object is also accepted); on parse failure the defaults are used and a warning is reported — see §5.10 and `ui/keybindings/loadUserBindings.ts`.
 
 ### 5.11.3 Example Configuration
 
@@ -791,6 +822,7 @@ mogong/
 │   │   ├── types.ts               messages / content blocks / stream events / Provider interface
 │   │   ├── messages.ts            message builders and serialization helpers
 │   │   ├── errors.ts              ProviderError / ConfigError / abort
+│   │   ├── model-label.ts         display name for a model (appends a [1m] suffix when the context window reaches 1M; display only)
 │   │   └── version.ts            APP_NAME, parseTagVersion, VERSION (prefers the build-time dist/build-info.json, falls back to package.json)
 │   ├── config/
 │   │   ├── settings.ts            Settings types, loading, merging, resolution
@@ -807,8 +839,10 @@ mogong/
 │   │   ├── types.ts               Tool/ToolContext/defineTool/ToolRegistry
 │   │   ├── paths.ts               glob matching, directory walk, path resolution (case-insensitive on Windows)
 │   │   ├── file-state.ts          read state and staleness checks
-│   │   ├── read.ts write.ts edit.ts bash.ts glob.ts grep.ts todo.ts task.ts webfetch.ts websearch.ts
+│   │   ├── BashTool/ ReadTool/ WriteTool/ EditTool/ GlobTool/ GrepTool/ TodoWriteTool/ TaskTool/ WebFetchTool/ WebSearchTool/
+│   │   │                          one directory per tool (index.ts holds the definition; older flat files remain as re-export shims)
 │   │   └── index.ts               builtinTools
+│   ├── tasks/background.ts        background Bash task manager (BackgroundTaskManager)
 │   ├── permissions/
 │   │   ├── rules.ts               rule parsing and matching
 │   │   └── engine.ts              PermissionEngine, modes, dangerous-command list
@@ -816,10 +850,11 @@ mogong/
 │   ├── plugins/ registry.ts install.ts   manifest loading & merging; plugin management (list/search/add/remove)
 │   ├── mcp/ client.ts http-client.ts sse-client.ts oauth.ts common.ts manager.ts
 │   ├── acp/server.ts              ACP server (stdio NDJSON JSON-RPC)
+│   ├── acp/terminal.ts            ACP client terminal proxy (Bash over terminal/*)
 │   ├── i18n.ts                    zh/en message catalog and locale resolution (settings.language / MOGONG_LANG)
 │   ├── agent/
 │   │   ├── runtime.ts             AgentRuntime, subagents
-│   │   ├── loop.ts                runAgentLoop turn state machine
+│   │   ├── loop.ts                runLoop turn state machine
 │   │   ├── context.ts             system prompt, memory, token estimation, micro-compact
 │   │   ├── compaction.ts          full-compact summary
 │   │   ├── memory.ts              project-level cross-session memory (/remember)
@@ -827,13 +862,30 @@ mogong/
 │   ├── commands/registry.ts       slash commands and custom commands
 │   ├── session/store.ts
 │   ├── ui/
-│   │   ├── app.tsx                Ink TUI main app
-│   │   ├── components.tsx         render components / input box / approval box / status bar
-│   │   ├── input-buffer.ts        input atoms: chars and collapsed paste placeholders
-│   │   ├── scroll.ts              transcript scroll layout + SGR mouse parsing
-│   │   ├── selection.ts           text selection cells / spans / overlay segments
+│   │   ├── app.tsx                Ink TUI orchestration layer (event loop + state)
+│   │   ├── components.tsx         compatibility barrel (re-exports components and pure functions)
+│   │   ├── layout.ts              wrapLines / inputRows / wrapToLines
+│   │   ├── message-format.ts      pure helpers: message summary / formatting / fold-unfold decisions
+│   │   ├── types/message.ts       TranscriptItem / LiveState / ApprovalState message types
+│   │   ├── components/
+│   │   │   ├── messages/          AssistantTextMessage/AssistantThinkingMessage/AssistantToolUseMessage/
+│   │   │   │                      TurnSummaryMessage/BackgroundNotificationMessage/TurnDurationMessage/
+│   │   │   │                      UserPromptMessage/SystemMessage/TodoMessage/BannerMessage + Messages
+│   │   │   ├── MarkdownView.tsx   Markdown renderer
+│   │   │   ├── PromptInput/       PromptInput(InputBox), PromptInputFooter, HistorySearchInput, PromptInputFooterSuggestions, inputBuffer/inputPaste, historySearch, usePromptInputBuffer/useInputHistory/useHistorySearch/usePromptSuggestions/usePromptPaste/usePromptInputPlaceholder
+│   │   │   ├── Spinner/           SpinnerGlyph, SpinnerAnimationRow, verbs
+│   │   │   ├── shell/             running Bash command preview (bashLive, BashCommandPreview)
+│   │   │   ├── transcript/        TranscriptViewport, SelectionHighlight, rows height estimation
+│   │   │   ├── LiveView.tsx ApprovalPrompt.tsx ModelPicker.tsx StatusBar.tsx TipLine.tsx JumpToBottomHint.tsx
+│   │   ├── hooks/                 useTranscriptViewport, useTextSelection, useCopyOnSelect, useExpansionState, useKeybindings, useVirtualScroll (shim, re-exports useTranscriptViewport)
+│   │   ├── ink/                   scrollBox (scroll layout + overscan + SGR mouse parsing), selection (selection state machine), components/ScrollBox.tsx
+│   │   ├── keybindings/           types, parser, resolver, validate, schema, defaultBindings, loadUserBindings, shortcutFormat, useShortcutDisplay
+│   │   ├── history-search.ts      shim, re-exports components/PromptInput/historySearch
+│   │   ├── input-buffer.ts scroll.ts selection.ts  shims, re-exporting components/PromptInput/inputBuffer, ink/scrollBox, ink/selection
+│   │   ├── toolResults/           ToolResultMessage, BashToolResultMessage, GenericToolResultMessage, ToolResultLines
+│   │   ├── design-system/         KeyboardShortcutHint
 │   │   └── print.ts               headless runner
-│   └── utils/ diff.ts frontmatter.ts clipboard.ts  line-level diff; frontmatter parsing; clipboard (native / tmux / OSC 52)
+│   └── utils/ diff.ts frontmatter.ts clipboard.ts markdown.ts  line-level diff; frontmatter parsing; clipboard (native / tmux / OSC 52); Markdown parsed into styled spans
 ├── scripts/ provider-smoke.ts demo-cast.ts  real-endpoint smoke; generate an asciinema .cast demo
 └── tests/                         vitest suites (unit + MockProvider integration + MCP / SSE / OAuth fixtures + CLI smoke)
 ```
@@ -861,7 +913,7 @@ mogong/
 | Integration | MCP OAuth: metadata discovery, dynamic registration, PKCE check, 401 refresh retry, persisted token reuse                                        | Local mock OAuth + MCP server              |
 | Integration | WebSearch: Tavily / Brave / custom endpoint requests and parsing, missing-key error                                                              | Fake `fetchFn`                             |
 | Integration | Plugin install: local dir / registry install, list, remove and path checks                                                                       | Temp directories                           |
-| Integration | ACP server: initialize, session/new, session/prompt, approval handshake, tool_call updates, error codes                                          | PassThrough streams + MockProvider         |
+| Integration | ACP server: initialize, session/new, session/load (restore + history replay), session/prompt, approval handshake, tool_call updates, error codes, client terminal proxy (terminal/* calls, timeout → kill) | PassThrough streams + MockProvider         |
 | Unit        | i18n: locale resolution precedence, zh/en switching and parameter substitution                                                                   | Plain function assertions                  |
 | Smoke       | CLI `-p` with the mock provider (text/json/stream-json output, exit codes), `mcp` / `plugin` / `acp` subcommands, English help and config errors | Child process running dist/cli.js          |
 

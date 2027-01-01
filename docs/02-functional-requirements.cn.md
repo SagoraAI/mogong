@@ -1,6 +1,6 @@
 # 2. 功能需求
 
-> 墨工 Mogong 设计文档 · 第 2 篇（共 7 篇）· v0.2（2026-12-30）· [返回文档索引](index.cn.md) · [English](02-functional-requirements.md) · 章节编号全文档连续（§2.x）
+> 墨工 Mogong 设计文档 · 第 2 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](02-functional-requirements.md) · 章节编号全文档连续（§2.x）
 
 优先级定义：**P0** = v0.1 必须具备；**P1** = v0.1 尽量 / v0.2；**P2** = 路线图。
 
@@ -131,7 +131,7 @@
 | FR-8.3 | stdin 提示词 | P1 | `-p` 无位置参数且 stdin 非 TTY 时读取 stdin 为提示词 |
 | FR-8.4 | 会话持久化一致 | P0 | print 模式同样写会话日志，JSON 输出带 `session_id` 可被 `--resume` 恢复 |
 | FR-8.5 | 流式事件输出 | P1 | `--output-format stream-json` 以 NDJSON 逐行输出 AgentEvent（text_delta / thinking_delta / tool_use / done / compact 等），供脚本与 IDE 消费 |
-| FR-8.6 | ACP 服务端 | P1 | `mogong acp`：stdio NDJSON JSON-RPC 2.0，支持 `initialize` / `session/new` / `session/prompt` / `session/cancel`；事件映射为 `session/update`（agent_message_chunk / agent_thought_chunk / tool_call / tool_call_update / plan）；审批通过 `session/request_permission` 交给客户端（allow_once / allow_always / reject）；文件工具在会话 cwd 本地执行 |
+| FR-8.6 | ACP 服务端 | P1 | `mogong acp`：stdio NDJSON JSON-RPC 2.0，支持 `initialize` / `session/new` / `session/load`（恢复磁盘会话并回放历史）/ `session/prompt` / `session/cancel`；事件映射为 `session/update`（agent_message_chunk / agent_thought_chunk / tool_call / tool_call_update / plan）；审批通过 `session/request_permission` 交给客户端（allow_once / allow_always / reject）；文件工具在会话 cwd 本地执行 |
 
 ### 2.2.9 配置与诊断
 

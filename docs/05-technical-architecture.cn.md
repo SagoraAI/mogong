@@ -1,18 +1,23 @@
 # 5. 技术架构
 
-> 墨工 Mogong 设计文档 · 第 5 篇（共 7 篇）· v0.2（2026-12-30）· [返回文档索引](index.cn.md) · [English](05-technical-architecture.md) · 章节编号全文档连续（§5.x）
+> 墨工 Mogong 设计文档 · 第 5 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](05-technical-architecture.md) · 章节编号全文档连续（§5.x）
 
 ## 5.1 总体分层架构
 
 ```
-┌──────────────────── 入口层 (src/cli.ts) ────────────────────┐
-│  参数解析 · 子命令 (sessions/config/mcp) · 配置加载 · 引导    │
-└───────────────┬────────────────────────────┬───────────────┘
-       Ink TUI (ui/app.tsx)           headless (ui/print.ts)
-       - 静态区历史 + 动态区             - text / json 输出
-       - 审批框 / 输入框 / 状态栏        - 工具日志走 stderr
-                │   都只消费 AgentEvent 流   │
-┌───────────────▼────────────────────────────▼───────────────┐
+┌────────── 入口层 (src/cli.ts) ───────────────────────────────┐
+│  参数解析 · 配置加载与合并 · 引导                            │
+│  子命令：sessions / config / mcp / plugin / acp              │
+└──┬──────────────────────┬─────────────────┬──────────────────┘
+   │                      │                 │
+   Ink TUI                headless          ACP server
+   (ui/app.tsx)           (ui/print.ts)     (acp/server.ts)
+   - 应用内滚动视口       - text / json /   - session/update
+     （折叠 ↔ 明细）        stream-json 输出 - 供 IDE 接入
+   - 审批框/输入框/状态栏 - 工具日志走 stderr
+   │                      │                 │
+   └─── 三者都只消费 AgentEvent 流 ──┘
+┌──▼──────────────────────▼─────────────────▼──────────────────┐
 │                Agent Runtime (agent/runtime.ts)             │
 │  持有：history · usage 统计 · provider/model · 权限 · 工具   │
 │  方法：send(prompt) → AgentEvent* · compact() · abort()      │
@@ -36,7 +41,7 @@
 └────────────────┘  └──────────────────┘  └──────────────────┘
 ```
 
-依赖方向严格自上而下：`ui → agent → {providers, tools, permissions, hooks, mcp, session, config} → core`。`core` 不依赖任何模块；`providers` 只依赖 `core` + `config` 的类型。
+依赖方向以自上而下为主：`ui → agent → {providers, tools, permissions, hooks, mcp, session, config} → core`，`core` 不依赖其他模块。已知的跨层例外（均不含运行时循环）：`providers` 在运行时用到 `config/settings`（`resolveApiKey` / `isLocalBaseUrl`），不只 type-only；`config/settings` 依赖 `i18n` 并 type-only 引用 `mcp/oauth`；`mcp` 复用 `providers/sse` 的 `parseSSE`、依赖 `tools/types` 与 type-only 的 `commands/registry`；`tools` 与 `agent` 都依赖 `tasks/background`，`agent` 另依赖 `plugins/registry`；`ui` 除 `agent` 外还直接依赖 `tools`（工具结果渲染）、`permissions`、`commands`、`tasks`、`config`、`utils`。`agent` 不 import `mcp`，因此不存在 `agent ↔ mcp` 的循环。`AgentEvent` 的消费者共有三个：TUI、headless（`ui/print.ts`）与 ACP 服务端（`acp/server.ts`）。
 
 ## 5.2 核心数据模型（`src/core/`）
 
@@ -601,11 +606,12 @@ provider 回报的 usage 优先；估算只用于压缩判定与缺失兜底。�
 
 `mogong acp` 以 stdio 上的 NDJSON JSON-RPC 2.0 作为 Agent Client Protocol 服务端（面向编辑器 / IDE）：
 
-- 请求：`initialize`（返回 `protocolVersion: 1`、`agentCapabilities: { loadSession: false, promptCapabilities: { image: false, audio: false, embeddedContext: false } }`、`agentInfo`）、`session/new`（按 cwd 加载 settings / plugins / MCP，解析模型并创建 `AgentRuntime`，返回 `sessionId`；支持 ACP `mcpServers` 合并）、`session/prompt`（提取 text / resource_link / resource 块，运行 `runtime.send`，返回 `{ stopReason }`，取值 `end_turn | max_tokens | max_turn_requests | refusal | cancelled`）、`session/cancel`（通知，调用 `runtime.abort()`）
+- 请求：`initialize`（返回 `protocolVersion: 1`、`agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: false } }`、`agentInfo`）、`session/new`（按 cwd 加载 settings / plugins / MCP，解析模型并创建 `AgentRuntime`，返回 `sessionId`；支持 ACP `mcpServers` 合并）、`session/load`（按 `sessionId` 在 `<cwd>` 的项目会话目录里精确匹配并恢复磁盘会话，随后回放历史：用户消息发 `user_message_chunk`、助手文本发 `agent_message_chunk`，返回 `{}`；只做 id 精确匹配，不接受文件路径，未知 id 报 -32602）、`session/prompt`（提取 text / resource_link / resource 块，运行 `runtime.send`，返回 `{ stopReason }`，取值 `end_turn | max_tokens | max_turn_requests | refusal | cancelled`）、`session/cancel`（通知，调用 `runtime.abort()`）
 - 通知：`session/update` —— `agent_message_chunk` / `agent_thought_chunk`（text/thinking delta 与 notice）、`tool_call`（`toolCallId = tool_use id`，kind 映射：Bash→execute、Write/Edit→edit、Read/WebFetch→read、Glob/Grep/WebSearch→search）、`tool_call_update`（completed / failed，附内容预览与 `rawOutput`）、`plan`（来自 TodoWrite）
 - 审批：`AgentRuntime.approver` 向客户端发 `session/request_permission`（选项 `allow_once` / `allow_always` / `reject_once`），把客户端 `outcome.selected.optionId` 映射为批准 / 总是允许 / 拒绝；`outcome.cancelled` 视为拒绝
+- 客户端终端代理（`src/acp/terminal.ts`）：`initialize` 声明 `clientCapabilities.terminal: true` 时，每个会话的 Bash 工具会被替换为 `createClientTerminalBashTool` —— 名字与输入 schema 不变（`command`、`timeout`、`description`），但命令走客户端的 `terminal/create` 执行（按平台包装：POSIX 为 `/bin/bash -c <命令>`，Windows 为 `cmd /d /s /c <命令>`；参数 `{ sessionId, command, args, cwd, env: [{ name, value }]（含 MOGONG_SESSION_ID）, outputByteLimit }`），随后 `terminal/wait_for_exit` 与 `terminal/output`，结束时 `terminal/release`。超时（`timeout`，默认 120s）或中断会先发 `terminal/kill`，并给客户端 1.5s 宽限期报告退出状态。输出上限 30000 字符（中间省略），工具结果文本与本地 Bash 一致（`Exit code: N` + `output:`）；不支持 `run_in_background`。未声明 `terminal` 能力时使用本地 Bash 工具，不发任何 `terminal/*` 请求
 - 并发与收尾：输入按行非阻塞派发（prompt 运行中仍可处理 `session/cancel` 与客户端响应）；stdin 结束后等待在途请求写回响应再关闭会话与 MCP 连接
-- 未实现：`session/load`、终端执行代理（terminal）、客户端 fs 代理（文件工具直接在会话 cwd 本地执行）
+- 未实现：客户端 fs 代理（文件工具直接在会话 cwd 本地执行）
 
 ## 5.9 会话存储（`src/session/store.ts`）
 
@@ -618,8 +624,10 @@ provider 回报的 usage 优先；估算只用于压缩判定与缺失兜底。�
 ├── commands/                   # 全局自定义命令
 └── projects/
     └── <basename>-<sha1(realpath(cwd)).slice(0,8)>/
-        └── <sessionId>.jsonl   # 一次会话一个文件（sessionId = 时间戳+随机）
+        └── <sessionId>.jsonl   # 一次会话一个文件（sessionId = 时间戳+随机；ACP 用 sess_<12 位十六进制>）
 ```
+
+`SessionStore.create(cwd, provider, model, id?)` 可指定会话 id（只接受 `[A-Za-z0-9_-]`，否则回退随机 id）——ACP 的 `session/new` 用它让磁盘会话 id 与对客户端暴露的 `sessionId` 一致，从而 `session/load` 能按 id 找回来。
 
 ### 5.9.2 JSONL 条目
 
@@ -656,7 +664,7 @@ type SessionEntry =
 - 转录视口：已完成条目渲染在应用内可滚动视口中（固定高度 + `overflow="hidden"`，内层用负 `marginTop` 表示滚动偏移），只渲染与可见行区间相交的条目，不再使用 Ink `<Static>` 写入终端滚动历史；其下方动态区保留“流式中的助手消息 / 运行中工具 / spinner”、输入区与状态栏（行数计算与视口共用 `itemRows` / `liveRows` / `statusRows`）
 - 滚动（`ui/ink/scrollBox.ts` + `hooks/useTranscriptViewport.ts`，视口渲染 `components/transcript/TranscriptViewport.tsx`）：贴底时自动跟随（sticky）；`PageUp`/`PageDown`（翻一页少一行）、鼠标滚轮（SGR 上报 DECSET 1002 + 1006，每格 3 行）、`Ctrl+Home` 到顶部、`Ctrl+End` 回到底部；上滚时在视口正下方显示提示行 `回到底部 · Ctrl+End` / `Jump to bottom · Ctrl+End`，期间有新的用户/助手消息到达则显示 `N 条新消息 · …`（在 `pushItem` 计数），左键点击该行同样回到底部；发送消息会回到最新输出并恢复跟随；`/clear` 重置滚动状态
 - 文本选择与复制（`ui/ink/selection.ts` + `hooks/useTextSelection.ts` + `components/transcript/SelectionHighlight.tsx` + `utils/clipboard.ts`）：在转录区按住左键拖动即创建选区（按显示列计算，兼容 CJK 宽字符），通过视口内绝对定位（`marginTop`/`marginLeft`）的反显覆盖层高亮；松开鼠标即复制选中文本，并在状态栏闪现 2 秒 `已复制 N 字符` / `Copied N chars`；右键对当前选区再次复制；无选区时右键粘贴剪贴板文本（与 `Ctrl+V` 走同一粘贴路径，剪贴板为空时给出提示）；有选区时 `Ctrl+C` 复制选区并清除选区（不清空输入也不退出），其他按键（输入、粘贴等）也会清除选区；选区同步保存在 ref 中，快速拖动时 press/motion/release 落在同一数据块也能在松开时正确复制；单击或 `Esc` 清除选区（单击不会复制）；纯文本行由与 `ItemView` 逐行一致的 `itemPlainLines()` 提供（`itemRows` 也由它派生）。剪贴板策略：本机优先原生工具（macOS `pbcopy`、Windows `clip`、Linux `wl-copy` / `xclip` / `xsel`），tmux 内用 `tmux load-buffer -w -`（失败回退 `load-buffer`），否则 OSC 52（`ESC]52;c;<base64>ST`，tmux 内用 DCS passthrough 包裹）；SSH 会话跳过本机工具。`/copy [n]` 从运行时历史复制倒数第 n 条助手回复
-- 折叠式会话显示（`buildDisplayItems` / `summaryText`）：默认（`expandAll=false`）把同一回合连续的 `tool` 条目与仅含思考的 `assistant` 条目折叠成 `summary` 条目（负数 id = `-lastWorkItemId`，保证行数/纯文本缓存键稳定），按工具类别计数：Read→读取文件、Grep→搜索模式、Glob→列目录、Edit/Write→编辑文件、Bash→shell 命令、其他→调用的工具，`status==='error'` 计入失败；思考耗时按阶段累计到 `assistant.thinkingMs`（`thinking_delta` 开始计时，`message`/`tool_start` 结束结转），活动行使用固定英文文案（不随界面语言翻译）：`Thought for <时长>, edited N file(s), searched for N pattern(s), read N file(s), listed N directory(ies), called N tool(s), ran N shell command(s)`，格式为 `  <子句以 ", " 连接>[ · N failed]`：当前回合运行中不弱化（`active`），结束后弱化，失败部分红色；工具/思考条目与同一回合内后面还有工具/思考的中间过程助手正文在折叠模式隐藏（不打断摘要），最终正文保留但去掉 thinking 部分。左键单击转录区任意位置或按 `Ctrl+O` 切换 `expandAll`，在摘要视图与完整明细视图之间切换（切换时清空行数/纯文本缓存）；明细形态下单击可展开条目单独展开/收起工具输出或思考（并锚定视口顶部），点击其他位置则回到折叠形态。折叠模式下 `LiveView` 隐藏流式思考文本（`showThinking={expandAll}`），运行中的工具实时显示在摘要下方；运行状态行动画帧（macOS `· ✢ ✳ ✶ ✻ ✽`，Linux `· ✢ * ✶ ✻ ✽`），英文动词使用完整动词表（193 个，含 Infusing / Julienning）
+- 折叠式会话显示（`buildDisplayItems` / `summaryText`）：默认（`expandAll=false`）把同一回合连续的 `tool` 条目与仅含思考的 `assistant` 条目折叠成 `summary` 条目（负数 id = `-lastWorkItemId`，保证行数/纯文本缓存键稳定），按工具类别计数：Read→读取文件、Grep→搜索模式、Glob→列目录、Edit/Write→编辑文件、Bash→shell 命令、其他→调用的工具，`status==='error'` 计入失败；思考耗时按阶段累计到 `assistant.thinkingMs`（`thinking_delta` 开始计时，`message`/`tool_start` 结束结转），活动行使用固定英文文案（不随界面语言翻译）：`Thought for <时长>, edited N file(s), searched for N pattern(s), read N file(s), listed N directory(ies), called N tool(s), ran N shell command(s)`，格式为 `  <子句以 ", " 连接>[ · N failed]`：当前回合运行中不弱化（`active`），结束后弱化，失败部分红色；工具/思考条目与同一回合内后面还有工具/思考的中间过程助手正文在折叠模式隐藏（不打断摘要），最终正文保留但去掉 thinking 部分。左键单击转录区任意位置或按 `Ctrl+O` 切换 `expandAll`，在摘要视图与完整明细视图之间切换（切换时清空行数/纯文本缓存）；明细形态下单击可展开条目单独展开/收起工具输出或思考（并锚定视口顶部），点击其他位置则回到折叠形态。折叠模式下 `LiveView` 隐藏流式思考文本（`showThinking={expandAll}`），运行中的工具实时显示在摘要下方；运行状态行动画帧（macOS `· ✢ ✳ ✶ ✻ ✽`，Linux `· ✢ * ✶ ✻ ✽`），英文动词使用完整动词表（187 个，含 Infusing / Julienning）
 - 回合完成行（`completion` 条目 / `completionText` / `completionVerbFor` / `formatDoneTime`）：`runAgentTurn` 在 `done` 事件记录 `turnDoneReasonRef`，`finally` 里若 reason 为 `completed` 或 `max_turns` 且 `turnStartRef` 有效，则以 `runtime.sessionId:turnSeq` 为种子用 FNV-1a 32 位哈希从 `TURN_COMPLETION_VERBS`（Baked / Brewed / Churned / Cogitated / Cooked / Crunched / Sautéed / Worked）稳定选词，推入 `completion` 条目（`durationMs = endedAt - startedAt`，`doneAt = endedAt`）；渲染为弱化行 `✻ <Verb> for <duration> · done <H:MM>`（`formatElapsedSeconds` + 本地 24 小时 `H:MM`），作为非工作条目保留在折叠视图与明细视图中，位于最终正文之后
 - 后台命令（`tasks/background.ts` 的 `BackgroundTaskManager` + `tools/BashTool/index.ts`）：Bash 输入新增 `run_in_background`（立即返回 `Command running in the background with ID: bash_N`，`ToolResult.display = "Running in the background"` 仅供 TUI 预览，模型仍看到完整 content）；后台任务通过 `BackgroundTaskManager.register()` 登记，进程 close 时 `handle.finish(exitCode, output)` 更新为 `completed`/`failed` 并通知订阅者。前台 Bash 会把自己的 `ForegroundBash` 登记为当前前台任务，运行中 `Ctrl+B` 调 `runtime.moveForegroundBashToBackground()` → `detachForeground()` → 把同一子进程转为后台任务并立即 resolve 工具结果（模型继续下一轮）；LiveView 在运行中的 Bash 下方显示 `     (ctrl+b to run in background)`。TUI 订阅 `runtime.backgroundTasks`：任务结束（非 running）时推入 `background` 条目（`backgroundText()` 生成 `Background command "<描述>" completed (exit code 0)` / `failed with exit code N`，作为非工作条目打断活动行分组）；若当前空闲则自动开启下一轮（`runAgentTurn(..., { hiddenUser: true })`，不显示 ❯ 用户消息），把 `[Background command ...]` + 命令 + 输出尾部作为隐藏用户消息交给模型；若正在运行则进入 `pendingBackgroundRef` 队列，当前回合结束后再自动继续。
 - Markdown 渲染（`utils/markdown.ts` + `components/MarkdownView.tsx`）：自实现轻量 Markdown 解析与布局，输出逐行带样式的 `MdSpan`（`MdStyle`：bold/italic/underline/dim/color）；`hasMarkdownSyntax()` 判断是否含语法，无语法时助手正文仍走原 `<Text>` + `wrapToLines` 快速路径（保持既有测试与换行行为）。支持块：围栏代码块（` ``` `/`~~~`，灰色、硬换行）、标题（`#`–`######` 去掉 `#`，h1 粗斜体下划线、其余粗体）、分隔线、表格（按列宽对齐的 `| a | b |` 与 `|---|` 分隔行）、引用（`│ ` 弱化竖线 + 斜体，续行保持竖线）、无序/有序/任务列表（`- `、`1. `、`☐`/`☑`，按缩进嵌套，续行悬挂缩进；前缀 cell 不参与断行）、段落（逐行保留换行）；行内支持粗体、斜体（下划线标识符不误判）、行内代码（黄色）、`[文本](url)`（青色下划线，只显示文本）、图片、反斜杠转义，不支持删除线。`wrapMdSpans()` 按终端显示宽度（`string-width`，CJK 双宽）换行并保留样式；`layoutMarkdown()` 在块之间插入空行并去掉首尾空行；`MarkdownView` 把每行渲染为 `<Text wrap="truncate-end">` 内的嵌套样式 `<Text>`；`itemPlainLines()` 用 `markdownPlainLines()` 取同一布局的纯文本，供选区高亮/复制并保证与渲染逐行一致；`LiveView`/`liveRows` 对流式助手文本同样走 Markdown 布局；`ItemView` 在 `hasMarkdownSyntax` 为真时使用 `MarkdownView`
@@ -732,7 +740,31 @@ mogong [options] [prompt]
 5. 环境变量：`MOGONG_HOME`、`MOGONG_PROVIDER`、`MOGONG_MODEL`、`MOGONG_PERMISSION_MODE`、`MOGONG_API_KEY`、`MOGONG_LANG`、`MOGONG_PLUGIN_REGISTRY`
 6. CLI 参数
 
-合并规则：标量后者覆盖；`providers.<name>` 逐字段合并（`headers`、`extraBody` 按 key 合并）；`permissions.{allow,deny,ask}` 数组拼接；`hooks.<event>` 数组拼接；`mcpServers` 按 server 名覆盖；`env` 按 key 合并。
+合并规则：标量后者覆盖；`providers.<name>` 逐字段合并（`headers`、`extraBody` 按 key 合并）；`permissions.{allow,deny,ask}` 数组拼接；`hooks.<event>` 数组拼接；`mcpServers` 按 server 名覆盖；`env` 按 key 合并；`statusLine` 逐字段合并（`statusLine.balance` 也逐字段合并，`apiUrl` 取后者的值）。
+
+**状态行（`statusLine`）**：TUI 底部状态行默认由 `StatusBar` 渲染；配置了 `statusLine` 后可换成内建 HUD 或外部命令。
+
+```jsonc
+"statusLine": {
+  "type": "builtin",                // builtin（默认）| command
+  "command": "~/.mogong/status.sh", // type=command 时执行：stdin 收状态 JSON，stdout 一行文本
+  "timeout": 3,                     // 外部命令超时秒数（默认 3s，超时连同子进程一起 kill）
+  "refreshInterval": 0,             // 外部命令最小重跑间隔秒数（默认 0 = 只在状态变化时重跑）
+  "balance": {                      // 可选：内建 HUD 的账户余额
+    "apiUrl": "https://api.deepseek.com/user/balance",
+    "currency": "CNY",              // CNY（默认）| USD
+    "apiKeyEnv": "DEEPSEEK_API_KEY", // 缺省用当前 provider 的 apiKeyEnv
+    "cacheSeconds": 300             // 余额缓存秒数（默认 300s）
+  }
+}
+```
+
+- `type: "builtin"`：单行 HUD，顺序即优先级（超宽时由 `StatusBar` 在行尾截断）：`✻ mogong v<版本> · <provider>/<model> · <模式|临时提示> · esc 中断 · ctx <占比>% · 本轮 <费用> · 缓存 <命中率>% · 累计 <费用> · 余额 <金额> · <会话 id>`。模型未收录单价时不显示费用段；没有输入 token 时不显示缓存命中；未配置 `balance` 时不显示余额段。
+- `type: "command"`：每次状态变化（模型 / 会话 / 模式 / 用量 / 上下文 / 忙碌标记 / 会话 id）或 `refreshInterval` 到期时异步跑一次命令：stdin 收到状态 JSON（`{version, provider, model, modelLabel, mode, notice, sessionId, busy, turn, session, context, balance}`，其中 `turn` / `session` 为 `{inputTokens, outputTokens, cacheReadTokens, cacheHitRatio, cost, currency, costText}`），stdout（多行用 ` · ` 压成一行）作为整行状态文本。命令未就绪或失败时沿用默认状态栏；失败只提示一次（`状态行命令失败：…`），且不清空上一次成功的文本。
+- 未配置 `statusLine`、`type` 非法或缺 `command` 时沿用默认状态栏，并各给出一条 warning。余额接口按 `cacheSeconds` 缓存，失败时保留旧值并退避 30s 再试，只提示一次。
+- 实现位于 `ui/statusline/`：`types.ts`（状态 JSON 类型）、`payload.ts`（`buildStatusLinePayload` / `usageStats`，费用复用 `agent/cost.ts` 的 `estimateCost` / `formatMoney` / `pricingCurrency`）、`builtin.ts`（内建 HUD 文本）、`command.ts`（`runStatusLineCommand`：`sh -c` / `cmd /c`、stdin 写 JSON、超时杀进程组）、`balance.ts`（`BalanceFetcher` + `parseBalanceResponse`，兼容 `balance_infos[].{currency,total_balance}`）、`controller.ts`（`StatusLineController`：模式判定、去重、并发合并、失败回退与提示）。TUI 在 `app.tsx` 按状态指纹调用 `controller.update()`，`controller.render()` 的文本直接交给 `StatusBar` 的 `statusText`。
+
+键位文件不参与上述合并：TUI 单独读取 `mogongHome()/keybindings.json`（受 `MOGONG_HOME` 影响），内容为 `{ context, bindings }` 块数组（也接受单个块对象），解析失败时回落默认键位并给出 warning，见 §5.10 与 `ui/keybindings/loadUserBindings.ts`。
 
 ### 5.11.3 配置示例
 
@@ -789,6 +821,7 @@ mogong/
 │   │   ├── types.ts               消息/内容块/流事件/Provider 接口
 │   │   ├── messages.ts            消息构造与序列化辅助
 │   │   ├── errors.ts              ProviderError / ConfigError / abort
+│   │   ├── model-label.ts         模型展示名（上下文窗口 ≥1M 时追加 [1m] 后缀，仅展示用）
 │   │   └── version.ts             APP_NAME、parseTagVersion、VERSION（优先读构建期 dist/build-info.json，缺失时回退 package.json）
 │   ├── config/
 │   │   ├── settings.ts            Settings 类型、加载、合并、解析
@@ -816,6 +849,7 @@ mogong/
 │   ├── plugins/ registry.ts install.ts   插件清单加载与合并；插件管理（list/search/add/remove）
 │   ├── mcp/ client.ts http-client.ts sse-client.ts oauth.ts common.ts manager.ts
 │   ├── acp/server.ts              ACP 服务端（stdio NDJSON JSON-RPC）
+│   ├── acp/terminal.ts            ACP 客户端终端代理（Bash 走 terminal/*）
 │   ├── i18n.ts                    中英文案表与语言解析（settings.language / MOGONG_LANG）
 │   ├── agent/
 │   │   ├── runtime.ts             AgentRuntime、子代理
@@ -842,13 +876,15 @@ mogong/
 │   │   │   ├── shell/             运行中 Bash 命令预览（bashLive、BashCommandPreview）
 │   │   │   ├── transcript/        TranscriptViewport、SelectionHighlight、rows 行高估算
 │   │   │   ├── LiveView.tsx ApprovalPrompt.tsx ModelPicker.tsx StatusBar.tsx TipLine.tsx JumpToBottomHint.tsx
-│   │   ├── hooks/                 useTranscriptViewport、useTextSelection、useCopyOnSelect、useExpansionState、useKeybindings
+│   │   ├── hooks/                 useTranscriptViewport、useTextSelection、useCopyOnSelect、useExpansionState、useKeybindings、useVirtualScroll（垫片，re-export useTranscriptViewport）
 │   │   ├── ink/                   scrollBox（滚动布局 + overscan + SGR 鼠标解析）、selection（选区状态机）、components/ScrollBox.tsx
 │   │   ├── keybindings/           types、parser、resolver、validate、schema、defaultBindings、loadUserBindings、shortcutFormat、useShortcutDisplay
+│   │   ├── history-search.ts      垫片，re-export components/PromptInput/historySearch
+│   │   ├── input-buffer.ts scroll.ts selection.ts  垫片，分别 re-export components/PromptInput/inputBuffer、ink/scrollBox、ink/selection
 │   │   ├── toolResults/           ToolResultMessage、BashToolResultMessage、GenericToolResultMessage、ToolResultLines
 │   │   ├── design-system/         KeyboardShortcutHint
 │   │   └── print.ts               headless 运行器
-│   └── utils/ diff.ts frontmatter.ts clipboard.ts  行级 diff；frontmatter 解析；剪贴板（原生 / tmux / OSC 52）
+│   └── utils/ diff.ts frontmatter.ts clipboard.ts markdown.ts  行级 diff；frontmatter 解析；剪贴板（原生 / tmux / OSC 52）；Markdown 解析为带样式 span
 ├── scripts/ provider-smoke.ts demo-cast.ts  真实端点冒烟；生成 asciinema .cast 演示
 └── tests/                         vitest 用例（unit + MockProvider 集成 + MCP / SSE / OAuth fixture + CLI 冒烟）
 ```
@@ -876,7 +912,7 @@ mogong/
 | 集成 | MCP OAuth：元数据发现、动态注册、PKCE 校验、401 刷新重试、令牌落盘复用                                                   | 本地 mock OAuth + MCP server           |
 | 集成 | WebSearch：Tavily / Brave / 自定义端点请求与解析、无 Key 报错                                                            | 假 `fetchFn`                           |
 | 集成 | 插件安装：本地目录 / 索引安装、列表、卸载与路径校验                                                                      | 临时目录                               |
-| 集成 | ACP 服务端：initialize、session/new、session/prompt、授权握手、tool_call 更新、错误码                                    | PassThrough 流 + MockProvider          |
+| 集成 | ACP 服务端：initialize、session/new、session/load（恢复 + 历史回放）、session/prompt、授权握手、tool_call 更新、错误码、客户端终端代理（terminal/* 调用、超时后 kill） | PassThrough 流 + MockProvider          |
 | 单元 | i18n：语言解析优先级、中英文案切换与参数替换                                                                             | 纯函数断言                             |
 | 冒烟 | CLI `-p` 使用 mock provider（text/json/stream-json 输出、退出码）、`mcp` / `plugin` / `acp` / 子命令、英文帮助与配置错误 | 子进程运行 dist/cli.js                 |
 

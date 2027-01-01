@@ -1,6 +1,6 @@
 # 2. Functional Requirements
 
-> Mogong design docs · Part 2 of 7 · v0.2 (2026-12-30) · [中文](02-functional-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§2.x)
+> Mogong design docs · Part 2 of 7 · v0.2.0 (2027-01-01) · [中文](02-functional-requirements.cn.md) · [Back to index](index.md) · Section numbers run continuously across all docs (§2.x)
 
 Priority: **P0** = required for v0.1; **P1** = best effort for v0.1 / v0.2; **P2** = roadmap.
 
@@ -131,7 +131,7 @@ Mogong
 | FR-8.3 | Stdin prompt | P1 | With `-p` and no positional prompt and stdin not a TTY, stdin is read as the prompt |
 | FR-8.4 | Consistent session persistence | P0 | Print mode also writes session logs; JSON output carries `session_id` so `--resume` works |
 | FR-8.5 | Streaming event output | P1 | `--output-format stream-json` prints AgentEvents (text_delta / thinking_delta / tool_use / done / compact, …) line by line as NDJSON for scripts and IDEs |
-| FR-8.6 | ACP server | P1 | `mogong acp`: stdio NDJSON JSON-RPC 2.0 supporting `initialize` / `session/new` / `session/prompt` / `session/cancel`; events map to `session/update` (agent_message_chunk / agent_thought_chunk / tool_call / tool_call_update / plan); approvals go through `session/request_permission` to the client (allow_once / allow_always / reject); file tools operate locally in the session cwd |
+| FR-8.6 | ACP server | P1 | `mogong acp`: stdio NDJSON JSON-RPC 2.0 supporting `initialize` / `session/new` / `session/load` (restore a session from disk and replay its history) / `session/prompt` / `session/cancel`; events map to `session/update` (agent_message_chunk / agent_thought_chunk / tool_call / tool_call_update / plan); approvals go through `session/request_permission` to the client (allow_once / allow_always / reject); file tools operate locally in the session cwd |
 
 ### 2.2.9 Configuration & Diagnostics
 

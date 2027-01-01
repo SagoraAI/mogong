@@ -1,6 +1,6 @@
 # 6. 设计规划
 
-> 墨工 Mogong 设计文档 · 第 6 篇（共 7 篇）· v0.2（2026-12-30）· [返回文档索引](index.cn.md) · [English](06-design-planning.md) · 章节编号全文档连续（§6.x）
+> 墨工 Mogong 设计文档 · 第 6 篇（共 7 篇）· v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](06-design-planning.md) · 章节编号全文档连续（§6.x）
 
 ## 6.1 关键设计决策（ADR 摘要）
 
@@ -15,12 +15,12 @@
 | D7 | 两级压缩：micro（清旧 tool_result）→ full（LLM 摘要） | 只用摘要 / 只截断 | 便宜的清理先做，避免频繁花 token 摘要 | 两处逻辑需维护 |
 | D8 | 不实现 Anthropic 适配器 | 兼容 Anthropic 协议 | 项目定位：厂商中立，不绑 Claude | 无法直接接 Anthropic；也不为此背兼容包袱 |
 | D9 | 原生 `fetch` + 手写 SSE | 用 `openai` SDK | 控制重试/容错/请求体；支持任意兼容端点与自定义头 | 约百行解析代码与测试 |
-| D10 | 运行时依赖仅 ink/react/zod | 加 commander/chalk/globby 等 | 安装小、审计容易、供应链风险低 | 少量自实现（参数解析、glob、颜色用 Ink 自带） |
+| D10 | 运行时依赖仅 ink/react/zod（v0.2.0 起为 ink / react / zod / `string-width` / `wrap-ansi` 共 5 个包，后两个用于 CJK 宽度换行） | 加 commander/chalk/globby 等 | 安装小、审计容易、供应链风险低 | 少量自实现（参数解析、glob、颜色用 Ink 自带） |
 | D11 | 子代理独立上下文、只回传最终文本 | 共享主会话上下文 | 隔离上下文爆炸；可并行化（后续）；结果简洁 | 子代理看不到主会话细节，需在 prompt 里给全信息 |
-| D12 | TUI 用 `<Static>` 静态区 + 动态区 | 全量重绘 | 长会话不卡；历史自然进终端滚动缓冲 | 流式中的内容完成时才“定格” |
+| D12 | TUI 用 `<Static>` 静态区 + 动态区 —— **v0.2.0 起已被取代**：改用应用内滚动视口（`ink/components/ScrollBox.tsx` + 虚拟渲染窗口 `virtualItemRange`），转录区按回合折叠成单行摘要、明细按需展开，见[技术架构 §5.10](05-technical-architecture.cn.md)；代价是终端原生滚动历史不再包含转录内容，PgUp/PgDn 走应用内滚动 | 全量重绘 | 长会话不卡；历史自然进终端滚动缓冲 | 流式中的内容完成时才“定格” |
 | D13 | 参数解析与子命令手写 | commander / yargs | 参数少；零依赖 | 选项解析需自己维护测试 |
 | D14 | 插件采用目录 + 声明式 `plugin.json` 清单 | npm 包 / JS 运行时加载 | 零依赖、可审计、跨语言；插件只扩展命令 / Skills / Hooks / MCP 配置 | 不支持以代码形式自定义工具；能力受清单字段约束 |
-| D15 | ACP 服务端基于 stdio NDJSON JSON-RPC 复用 AgentRuntime | 为编辑器写专用协议/插件 | 与 TUI / print 共用一套事件流；审批映射到 `session/request_permission` | 高级能力（loadSession、terminal、远程 fs 代理）需要后续补齐 |
+| D15 | ACP 服务端基于 stdio NDJSON JSON-RPC 复用 AgentRuntime | 为编辑器写专用协议/插件 | 与 TUI / print 共用一套事件流；审批映射到 `session/request_permission`；`session/load` 用与客户端一致的会话 id 落盘，恢复时回放历史 | 高级能力 terminal 与远程 fs 代理待补齐 |
 | D16 | MCP OAuth 走标准发现 + PKCE + 本地令牌目录 | 要求用户手填 token | 除客户端注册与令牌缓存外无额外状态；刷新自动透明；无浏览器环境可手动复制授权 URL | 仅用 mock OAuth server 测试，真实第三方服务未联调 |
 
 ## 6.2 体验设计规范

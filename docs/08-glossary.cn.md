@@ -1,6 +1,6 @@
 # 附录 A 术语表
 
-> 墨工 Mogong 设计文档 · 附录 · v0.2（2026-12-30）· [返回文档索引](index.cn.md) · [English](08-glossary.md)
+> 墨工 Mogong 设计文档 · 附录 · v0.2.0（2027-01-01）· [返回文档索引](index.cn.md) · [English](08-glossary.md)
 
 | 术语 | 含义 |
 |---|---|
