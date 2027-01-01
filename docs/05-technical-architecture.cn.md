@@ -611,7 +611,7 @@ provider 回报的 usage 优先；估算只用于压缩判定与缺失兜底。�
 - 审批：`AgentRuntime.approver` 向客户端发 `session/request_permission`（选项 `allow_once` / `allow_always` / `reject_once`），把客户端 `outcome.selected.optionId` 映射为批准 / 总是允许 / 拒绝；`outcome.cancelled` 视为拒绝
 - 客户端终端代理（`src/acp/terminal.ts`）：`initialize` 声明 `clientCapabilities.terminal: true` 时，每个会话的 Bash 工具会被替换为 `createClientTerminalBashTool` —— 名字与输入 schema 不变（`command`、`timeout`、`description`），但命令走客户端的 `terminal/create` 执行（按平台包装：POSIX 为 `/bin/bash -c <命令>`，Windows 为 `cmd /d /s /c <命令>`；参数 `{ sessionId, command, args, cwd, env: [{ name, value }]（含 MOGONG_SESSION_ID）, outputByteLimit }`），随后 `terminal/wait_for_exit` 与 `terminal/output`，结束时 `terminal/release`。超时（`timeout`，默认 120s）或中断会先发 `terminal/kill`，并给客户端 1.5s 宽限期报告退出状态。输出上限 30000 字符（中间省略），工具结果文本与本地 Bash 一致（`Exit code: N` + `output:`）；不支持 `run_in_background`。未声明 `terminal` 能力时使用本地 Bash 工具，不发任何 `terminal/*` 请求
 - 并发与收尾：输入按行非阻塞派发（prompt 运行中仍可处理 `session/cancel` 与客户端响应）；stdin 结束后等待在途请求写回响应再关闭会话与 MCP 连接
-- 客户端 fs 代理（`src/acp/fs.ts`）：`initialize` 声明 `clientCapabilities.fs` 时，每个会话的 Read / Write 工具会换成客户端版（`createClientFsReadTool` / `createClientFsWriteTool`）—— 名字与输入 schema 不变，`file_path` 先相对会话 cwd 解析为绝对路径。Read 发 `fs/read_text_file { sessionId, path, line?, limit }`（`limit` 默认 1500，`line` 即 1 基的 `offset`），返回内容按 `line` 起编号，沿用本地 `行号\t内容` 的 6 列补白与单行 2000 字符截断；由于客户端不返回文件总行数，读满 `limit` 行时会追加一行「可用 offset/limit 继续读取」的提示。Write 发 `fs/write_text_file { sessionId, path, content }`。两者按能力分别开关（`readTextFile` / `writeTextFile`），客户端调用失败会变成错误工具结果。这样写入只落在客户端文件系统上；若路径在本地也存在，则读写会登记进会话的 `FileStateTracker`，同一台机器上 Edit 仍可用。Edit、Glob、Grep 仍在本地执行
+- 客户端 fs 代理（`src/acp/fs.ts`）：`initialize` 声明 `clientCapabilities.fs` 时，每个会话的 Read / Write 工具会换成客户端版（`createClientFsReadTool` / `createClientFsWriteTool`）—— 名字与输入 schema 不变，`file_path` 先相对会话 cwd 解析为绝对路径。Read 发 `fs/read_text_file { sessionId, path, line?, limit }`（`limit` 默认 1500，`line` 即 1 基的 `offset`），返回内容按 `line` 起编号，沿用本地 `行号\t内容` 的 6 列补白与单行 2000 字符截断；由于客户端不返回文件总行数，读满 `limit` 行时会追加一行「可用 offset/limit 继续读取」的提示。Write 发 `fs/write_text_file { sessionId, path, content }`。两种能力都声明时 Edit 也会被代理（`createClientFsEditTool`）：ACP 没有编辑方法，因此先用 `fs/read_text_file`（不带 `line`/`limit`）取回完整原文，在本地做与本地 Edit 相同的空串 / 相同 / 唯一性 / `replace_all` 校验并生成 diff 摘要，再用 `fs/write_text_file` 整文件写回。能力逐项开关（`readTextFile` / `writeTextFile`，Edit 需要两者），客户端调用失败会变成错误工具结果。这样写入只落在客户端文件系统上；若路径在本地也存在，则读写会登记进会话的 `FileStateTracker`，Edit 对这类文件仍保留本地的「先读后改、读后未被外部修改」校验。Glob、Grep 仍在本地执行（ACP 没有搜索方法）
 
 ## 5.9 会话存储（`src/session/store.ts`）
 
@@ -850,7 +850,7 @@ mogong/
 │   ├── mcp/ client.ts http-client.ts sse-client.ts oauth.ts common.ts manager.ts
 │   ├── acp/server.ts              ACP 服务端（stdio NDJSON JSON-RPC）
 │   ├── acp/terminal.ts            ACP 客户端终端代理（Bash 走 terminal/*）
-│   ├── acp/fs.ts                  ACP 客户端 fs 代理（Read/Write 走 fs/*）
+│   ├── acp/fs.ts                  ACP 客户端 fs 代理（Read/Write/Edit 走 fs/*）
 │   ├── i18n.ts                    中英文案表与语言解析（settings.language / MOGONG_LANG）
 │   ├── agent/
 │   │   ├── runtime.ts             AgentRuntime、子代理
@@ -913,7 +913,7 @@ mogong/
 | 集成 | MCP OAuth：元数据发现、动态注册、PKCE 校验、401 刷新重试、令牌落盘复用                                                   | 本地 mock OAuth + MCP server           |
 | 集成 | WebSearch：Tavily / Brave / 自定义端点请求与解析、无 Key 报错                                                            | 假 `fetchFn`                           |
 | 集成 | 插件安装：本地目录 / 索引安装、列表、卸载与路径校验                                                                      | 临时目录                               |
-| 集成 | ACP 服务端：initialize、session/new、session/load（恢复 + 历史回放）、session/prompt、授权握手、tool_call 更新、错误码、客户端终端代理（terminal/* 调用、超时后 kill）、客户端 fs 代理（fs/read_text_file、fs/write_text_file、按能力开关） | PassThrough 流 + MockProvider          |
+| 集成 | ACP 服务端：initialize、session/new、session/load（恢复 + 历史回放）、session/prompt、授权握手、tool_call 更新、错误码、客户端终端代理（terminal/* 调用、超时后 kill）、客户端 fs 代理（fs/read_text_file、fs/write_text_file、Edit 读改回写、按能力开关） | PassThrough 流 + MockProvider          |
 | 单元 | i18n：语言解析优先级、中英文案切换与参数替换                                                                             | 纯函数断言                             |
 | 冒烟 | CLI `-p` 使用 mock provider（text/json/stream-json 输出、退出码）、`mcp` / `plugin` / `acp` / 子命令、英文帮助与配置错误 | 子进程运行 dist/cli.js                 |
 
