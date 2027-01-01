@@ -6,6 +6,7 @@ import { emptyUsage } from '../core/types.js';
 import type { HookRunner } from '../hooks/runner.js';
 import type { ApprovalResponse, Approver, PermissionEngine, PermissionRequest } from '../permissions/engine.js';
 import type { SessionStore } from '../session/store.js';
+import type { BackgroundTaskManager } from '../tasks/background.js';
 import type { FileStateTracker } from '../tools/file-state.js';
 import type {
   SubagentRequest,
@@ -56,6 +57,7 @@ export interface LoopConfig {
   maxTurns: number;
   autoCompact: boolean;
   signal?: AbortSignal;
+  background?: BackgroundTaskManager;
 }
 
 type ToolUseBlock = Extract<ContentBlock, { type: 'tool_use' }>;
@@ -431,6 +433,7 @@ async function* executeToolUse(tu: ToolUseBlock, cfg: LoopConfig): AsyncGenerato
     fileState: cfg.fileState,
     todos: cfg.todos,
     spawnSubagent: cfg.spawnSubagent ?? undefined,
+    background: cfg.background,
   };
   let result: ToolResult;
   try {

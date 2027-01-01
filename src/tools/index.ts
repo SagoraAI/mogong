@@ -1,14 +1,14 @@
-import { BashTool } from './bash.js';
-import { EditTool } from './edit.js';
-import { GlobTool } from './glob.js';
-import { GrepTool } from './grep.js';
-import { ReadTool } from './read.js';
-import { TaskTool } from './task.js';
-import { TodoWriteTool } from './todo.js';
+import { BashTool } from './BashTool/index.js';
+import { EditTool } from './EditTool/index.js';
+import { GlobTool } from './GlobTool/index.js';
+import { GrepTool } from './GrepTool/index.js';
+import { ReadTool } from './ReadTool/index.js';
+import { TaskTool } from './TaskTool/index.js';
+import { TodoWriteTool } from './TodoWriteTool/index.js';
 import type { Tool } from './types.js';
-import { WebFetchTool } from './webfetch.js';
-import { WebSearchTool } from './websearch.js';
-import { WriteTool } from './write.js';
+import { WebFetchTool } from './WebFetchTool/index.js';
+import { WebSearchTool } from './WebSearchTool/index.js';
+import { WriteTool } from './WriteTool/index.js';
 
 export const builtinTools: Tool[] = [
   ReadTool,

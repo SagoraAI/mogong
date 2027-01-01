@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import type { Settings } from '../config/settings.js';
 import type { ToolSpec } from '../core/types.js';
+import type { BackgroundTaskManager } from '../tasks/background.js';
 import type { FileStateTracker } from './file-state.js';
 
 export interface ToolResult {
   content: string;
   isError?: boolean;
+  /** 仅用于 TUI 展示的文本（缺省时显示 content）；模型仍看到 content */
+  display?: string;
 }
 
 export function okResult(content: string): ToolResult {
@@ -55,6 +58,8 @@ export interface ToolContext {
   todos: TodoList;
   spawnSubagent?: (req: SubagentRequest) => Promise<ToolResult>;
   fetchFn?: typeof fetch;
+  /** 后台任务管理器（Bash 的 run_in_background 与 Ctrl+B 转后台） */
+  background?: BackgroundTaskManager;
 }
 
 export type ValidationResult = { ok: true; value: any } | { ok: false; error: string };
