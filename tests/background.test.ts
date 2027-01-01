@@ -26,6 +26,15 @@ function waitDone(manager: BackgroundTaskManager): Promise<BackgroundTaskSnapsho
   });
 }
 
+/** 延迟一段时间后再输出指定文本的 shell 命令（cmd.exe 没有 sleep，用 ping 代替） */
+function delayedEcho(text: string, ms: number): string {
+  if (process.platform === 'win32') {
+    const pings = Math.max(2, Math.ceil(ms / 1000) + 1);
+    return `ping -n ${pings} 127.0.0.1 > nul & echo ${text}`;
+  }
+  return `sleep ${ms / 1000}; echo ${text}`;
+}
+
 describe('后台 Bash 任务管理', () => {
   it('register/finish 更新状态并通知订阅者，重复 finish 忽略', () => {
     const m = new BackgroundTaskManager();
@@ -64,7 +73,7 @@ describe('后台 Bash 任务管理', () => {
     const m = new BackgroundTaskManager();
     const done = waitDone(m);
     const res = await BashTool.execute(
-      { command: 'sleep 0.2; echo bg-ok', description: '后台测试', run_in_background: true },
+      { command: delayedEcho('bg-ok', 200), description: '后台测试', run_in_background: true },
       makeCtx(m),
     );
     expect(res.isError).toBeFalsy();
@@ -88,7 +97,7 @@ describe('后台 Bash 任务管理', () => {
   it('前台 Bash 可被 Ctrl+B（detachForeground）转入后台，立即返回结果并在结束时收到通知', async () => {
     const m = new BackgroundTaskManager();
     const done = waitDone(m);
-    const p = BashTool.execute({ command: 'sleep 0.3; echo fg-ok', description: '前台转后台' }, makeCtx(m));
+    const p = BashTool.execute({ command: delayedEcho('fg-ok', 300), description: '前台转后台' }, makeCtx(m));
     expect(m.list()).toHaveLength(0);
     expect(m.detachForeground()).toBe(true);
     const res = await p;

@@ -194,7 +194,7 @@ describe('键位解析与默认绑定', () => {
     const old = process.env.MOGONG_HOME;
     process.env.MOGONG_HOME = '/tmp/mogong-kb-test-home';
     try {
-      expect(getKeybindingsPath()).toBe('/tmp/mogong-kb-test-home/keybindings.json');
+      expect(getKeybindingsPath()).toBe(path.join(path.resolve('/tmp/mogong-kb-test-home'), 'keybindings.json'));
     } finally {
       if (old === undefined) delete process.env.MOGONG_HOME;
       else process.env.MOGONG_HOME = old;
