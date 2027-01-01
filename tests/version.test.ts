@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseTagVersion, VERSION } from '../src/core/version.js';
 
-const pkg = JSON.parse(
-  fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
-) as { version: string };
+const pkg = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')) as {
+  version: string;
+};
 
 describe('版本号（git tag 为权威来源）', () => {
   it('parseTagVersion 接受 v 前缀与非预发布版本', () => {
