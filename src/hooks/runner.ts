@@ -30,11 +30,13 @@ function runHookCommand(
     try {
       child =
         process.platform === 'win32'
-          ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], {
+          ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
               cwd: opts.cwd,
               env: opts.env,
               stdio: ['pipe', 'pipe', 'pipe'],
               windowsHide: true,
+              // 参数原样交给 cmd.exe：/s 会剥掉最外层引号，内部的 " 因此能保留
+              windowsVerbatimArguments: true,
             })
           : spawn('sh', ['-c', command], {
               cwd: opts.cwd,

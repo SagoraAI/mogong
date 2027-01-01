@@ -75,11 +75,14 @@ export function runStatusLineCommand(
 
     const child =
       process.platform === 'win32'
-        ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], {
+        ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
             cwd: opts.cwd,
             env: opts.env ?? process.env,
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
+            // cmd.exe 的参数拼装由 /s 负责：Node 默认会给参数加引号并把内部的 "
+            // 转义成 \"，导致命令里的引号变成字面量（如带空格的路径）。
+            windowsVerbatimArguments: true,
           })
         : spawn('sh', ['-c', command], {
             cwd: opts.cwd,

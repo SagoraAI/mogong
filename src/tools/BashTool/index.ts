@@ -68,7 +68,7 @@ export const BashTool = defineTool({
       const isWin = process.platform === 'win32';
       try {
         child = isWin
-          ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], {
+          ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
               cwd: ctx.cwd,
               env: {
                 ...process.env,
@@ -77,6 +77,8 @@ export const BashTool = defineTool({
               },
               stdio: ['ignore', 'pipe', 'pipe'],
               windowsHide: true,
+              // 参数原样交给 cmd.exe：/s 会剥掉最外层引号，内部的 " 因此能保留
+              windowsVerbatimArguments: true,
             })
           : spawn('/bin/bash', ['-c', command], {
               cwd: ctx.cwd,

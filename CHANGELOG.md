@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows: quoted shell commands mangled**: `cmd.exe` was spawned with Node's default argument quoting, which escapes `"` inside the `/c` argument to `\"`, so commands containing quotes (e.g. `"C:\Program Files\nodejs\node.exe" script.cjs`) failed with `is not recognized as an internal or external command`. The status line command runner, Bash tool and hook runner now pass the command verbatim (`windowsVerbatimArguments: true`) wrapped as `cmd.exe /d /s /c "command"`, so `/s` strips only the outer quotes
+
 ## [0.3.0] - 2027-01-01
 
 Third release: a configurable status line, richer cost estimates and the rest of the ACP advanced capabilities.
