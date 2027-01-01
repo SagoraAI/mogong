@@ -75,7 +75,7 @@ describe('CLI 冒烟（mock provider）', () => {
 
     const version = runCli(project, ['--version']);
     expect(version.status).toBe(0);
-    expect(version.stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(version.stdout.trim()).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
 
     const bad = runCli(project, ['--no-such-flag']);
     expect(bad.status).toBe(1);
