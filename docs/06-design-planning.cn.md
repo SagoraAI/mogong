@@ -20,7 +20,7 @@
 | D12 | TUI 用 `<Static>` 静态区 + 动态区 —— **v0.2.0 起已被取代**：改用应用内滚动视口（`ink/components/ScrollBox.tsx` + 虚拟渲染窗口 `virtualItemRange`），转录区按回合折叠成单行摘要、明细按需展开，见[技术架构 §5.10](05-technical-architecture.cn.md)；代价是终端原生滚动历史不再包含转录内容，PgUp/PgDn 走应用内滚动 | 全量重绘 | 长会话不卡；历史自然进终端滚动缓冲 | 流式中的内容完成时才“定格” |
 | D13 | 参数解析与子命令手写 | commander / yargs | 参数少；零依赖 | 选项解析需自己维护测试 |
 | D14 | 插件采用目录 + 声明式 `plugin.json` 清单 | npm 包 / JS 运行时加载 | 零依赖、可审计、跨语言；插件只扩展命令 / Skills / Hooks / MCP 配置 | 不支持以代码形式自定义工具；能力受清单字段约束 |
-| D15 | ACP 服务端基于 stdio NDJSON JSON-RPC 复用 AgentRuntime | 为编辑器写专用协议/插件 | 与 TUI / print 共用一套事件流；审批映射到 `session/request_permission`；`session/load` 用与客户端一致的会话 id 落盘，恢复时回放历史 | 高级能力 terminal 与远程 fs 代理待补齐 |
+| D15 | ACP 服务端基于 stdio NDJSON JSON-RPC 复用 AgentRuntime | 为编辑器写专用协议/插件 | 与 TUI / print 共用一套事件流；审批映射到 `session/request_permission`；`session/load` 用与客户端一致的会话 id 落盘，恢复时回放历史 | 2027-01-01：terminal 与 fs 客户端代理已实现（Edit / Glob / Grep 仍在本地） |
 | D16 | MCP OAuth 走标准发现 + PKCE + 本地令牌目录 | 要求用户手填 token | 除客户端注册与令牌缓存外无额外状态；刷新自动透明；无浏览器环境可手动复制授权 URL | 仅用 mock OAuth server 测试，真实第三方服务未联调 |
 
 ## 6.2 体验设计规范
