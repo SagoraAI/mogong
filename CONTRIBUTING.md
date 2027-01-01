@@ -98,6 +98,17 @@ npm run typecheck && npm test && npm run build
 - Update both the English and Chinese documentation when behaviour or configuration changes.
 - Make sure CI (typecheck + tests + build on Node 20/22/24) is green.
 
+## Releasing
+
+The git tag is the source of truth for the version; `package.json` is kept in sync from it.
+
+1. Move `[Unreleased]` in `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD`.
+2. `npm run version:sync -- --version X.Y.Z` writes `package.json` (prereleases allowed: `0.2.0-rc.1`).
+3. Commit, then create an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z"`.
+4. `npm publish` — `prepublishOnly` runs `npm run version:check` and refuses to publish when `package.json` and the tag disagree (or when HEAD has no `v*` tag).
+
+`npm run build` derives the runtime version from the tag and writes it to `dist/build-info.json`; commits between tags get a `-dev.<commits>.<sha>[.dirty]` suffix. Use `npm run version:sync` (without `--version`) to re-sync `package.json` from the tag on HEAD. `mogong --version` prints the plain version without the `v` prefix.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the MIT-NC license — see [LICENSE](LICENSE).

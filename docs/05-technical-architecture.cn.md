@@ -781,6 +781,7 @@ mogong/
 ├── .github/                       CI workflow（Node 20/22/24）+ issue / PR 模板
 ├── examples/                      示例：settings、自定义命令、hooks、mock 脚本
 ├── scripts/provider-smoke.ts      真实端点手动冒烟脚本（npm run smoke）
+├── scripts/version.ts             按 git tag 派生版本：build 写 dist/build-info.json，sync / check 维护 package.json（npm run version:sync / version:check）
 ├── src/
 │   ├── cli.ts                     入口：子命令、引导 UI/print
 │   ├── cli-args.ts                命令行参数解析与帮助文本
@@ -788,7 +789,7 @@ mogong/
 │   │   ├── types.ts               消息/内容块/流事件/Provider 接口
 │   │   ├── messages.ts            消息构造与序列化辅助
 │   │   ├── errors.ts              ProviderError / ConfigError / abort
-│   │   └── version.ts
+│   │   └── version.ts             APP_NAME、parseTagVersion、VERSION（优先读构建期 dist/build-info.json，缺失时回退 package.json）
 │   ├── config/
 │   │   ├── settings.ts            Settings 类型、加载、合并、解析
 │   │   └── presets.ts             内置 provider 预设与别名

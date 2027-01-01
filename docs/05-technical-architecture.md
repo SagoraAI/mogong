@@ -783,6 +783,7 @@ mogong/
 ├── .github/                       CI workflow (Node 20/22/24) + issue / PR templates
 ├── examples/                      sample settings, custom command, hooks, mock script
 ├── scripts/provider-smoke.ts      manual smoke test against a real endpoint (npm run smoke)
+├── scripts/version.ts             derives the version from git tags: build writes dist/build-info.json, sync / check maintain package.json (npm run version:sync / version:check)
 ├── src/
 │   ├── cli.ts                     entry: subcommands, bootstrap UI/print
 │   ├── cli-args.ts                CLI argument parsing and help text
@@ -790,7 +791,7 @@ mogong/
 │   │   ├── types.ts               messages / content blocks / stream events / Provider interface
 │   │   ├── messages.ts            message builders and serialization helpers
 │   │   ├── errors.ts              ProviderError / ConfigError / abort
-│   │   └── version.ts
+│   │   └── version.ts            APP_NAME, parseTagVersion, VERSION (prefers the build-time dist/build-info.json, falls back to package.json)
 │   ├── config/
 │   │   ├── settings.ts            Settings types, loading, merging, resolution
 │   │   └── presets.ts             built-in provider presets and aliases

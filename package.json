@@ -37,7 +37,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsx scripts/version.ts build",
+    "version:sync": "tsx scripts/version.ts sync",
+    "version:check": "tsx scripts/version.ts check",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -45,7 +47,7 @@
     "test:watch": "vitest",
     "smoke": "tsx scripts/provider-smoke.ts",
     "prepare": "npm run build",
-    "prepublishOnly": "npm run typecheck && npm run lint && npm test",
+    "prepublishOnly": "npm run version:check && npm run typecheck && npm run lint && npm test",
     "lint": "biome check src tests scripts",
     "format": "biome format --write src tests scripts",
     "demo:cast": "tsx scripts/demo-cast.ts"
