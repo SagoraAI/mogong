@@ -8,6 +8,7 @@ import { DEFAULT_MODEL_ALIAS, resolveModelConfig } from '../config/settings.js';
 import { errorMessage } from '../core/errors.js';
 import { textOf, thinkingOf } from '../core/messages.js';
 import { formatModelLabel } from '../core/model-label.js';
+import { addUsage, emptyUsage, type Usage } from '../core/types.js';
 import { VERSION } from '../core/version.js';
 import { t } from '../i18n.js';
 import type { ApprovalResponse } from '../permissions/engine.js';
@@ -52,6 +53,12 @@ import {
 } from './hooks/index.js';
 import { parseSgrMouse, type SgrMouseEvent, WHEEL_SCROLL_LINES } from './ink/scrollBox.js';
 import type { SelectionPos } from './ink/selection.js';
+import {
+  buildStatusLinePayload,
+  StatusLineController,
+  type StatusLinePayload,
+  validateStatusLineSettings,
+} from './statusline/index.js';
 
 export interface AppProps {
   runtime: AgentRuntime;
@@ -62,23 +69,34 @@ export interface AppProps {
 interface StatsState {
   version: string;
   provider: string;
+  /** 展示用模型名（可能带 `[1m]` 后缀） */
   model: string;
+  /** 原始模型名（状态行计价用） */
+  rawModel: string;
   mode: string;
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  contextTokens: number;
+  contextWindow: number;
   contextRatio: number;
   sessionId: string;
 }
 
 function readStats(runtime: AgentRuntime): StatsState {
+  const est = runtime.contextEstimate();
   return {
     version: VERSION,
     provider: runtime.providerName,
     model: formatModelLabel(runtime.model, runtime.contextWindow, runtime.modelAlias),
+    rawModel: runtime.model,
     mode: runtime.permissions.mode,
     inputTokens: runtime.usage.inputTokens,
     outputTokens: runtime.usage.outputTokens,
-    contextRatio: runtime.contextEstimate().ratio,
+    cacheReadTokens: runtime.usage.cacheReadTokens ?? 0,
+    contextTokens: est.tokens,
+    contextWindow: est.window,
+    contextRatio: est.ratio,
     sessionId: runtime.sessionId,
   };
 }
@@ -149,6 +167,10 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const [spinnerFrame, setSpinnerFrame] = useState(0);
   const [tipIndex, setTipIndex] = useState(0);
   const [stats, setStats] = useState<StatsState>(() => readStats(runtime));
+  // 本轮（最近一回合）的累计用量：状态行的“本轮费用 / 缓存命中”用
+  const [turnUsage, setTurnUsage] = useState<Usage>(() => emptyUsage());
+  // 状态行外部数据（余额 / 外部命令输出）刷新后 +1，触发重绘
+  const [, setStatusLineTick] = useState(0);
   const [termSize, setTermSize] = useState(() => ({
     columns: stdout.columns ?? 80,
     rows: stdout.rows ?? 24,
@@ -175,6 +197,8 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
   const phaseStartRef = useRef<number | null>(null);
   const pendingThinkingMsRef = useRef(0);
   const turnTokensRef = useRef(0);
+  // 本回合累计 usage（含缓存命中），用于状态行的本轮费用
+  const turnUsageRef = useRef<Usage>(emptyUsage());
   const liveDeltaRef = useRef('');
   const approvalResolveRef = useRef<((resp: ApprovalResponse) => void) | null>(null);
   const initialPromptSentRef = useRef(false);
@@ -191,6 +215,29 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     lines: new Map(),
   });
   const { kb, resolveContexts } = useKeybindings();
+
+  // ---- 状态行（settings.statusLine）：内建 HUD 或外部命令；未配置时沿用默认状态栏 ----
+  const statusLineRef = useRef<StatusLineController | null>(null);
+  if (!statusLineRef.current) {
+    statusLineRef.current = new StatusLineController({
+      settings: runtime.settings.statusLine,
+      env: process.env,
+      providerApiKeyEnv: runtime.profile.apiKeyEnv,
+      providerApiKey: runtime.profile.apiKey,
+      cwd: runtime.cwd,
+      onUpdate: () => setStatusLineTick((n) => n + 1),
+      onWarn: (message) => flashNotice(message),
+    });
+  }
+  const statusLine = statusLineRef.current;
+  const statusPayloadRef = useRef<StatusLinePayload | null>(null);
+  useEffect(() => {
+    for (const w of validateStatusLineSettings(runtime.settings.statusLine)) {
+      pushItem({ id: nextId(), kind: 'system', level: 'warn', text: w });
+    }
+    return () => statusLine.dispose();
+    // 仅在挂载 / 卸载时执行
+  }, []);
 
   // ---- 转录视口与滚动状态（应用内滚动，贴底时自动跟随最新输出）----
   const { columns, rows: termRows } = termSize;
@@ -241,6 +288,45 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     (!approval && !picker ? TIP_ROWS : 0) +
     (approval ? approvalRows(approval, columns) : pickerRows(picker, columns) + 1 + inputRowCount) +
     statusRows({ ...stats, busy, spinnerFrame }, columns);
+
+  // ---- 状态行：本轮 payload（内建 HUD 渲染 / 作为外部命令的 stdin JSON）----
+  const statusPayload = buildStatusLinePayload({
+    version: stats.version,
+    provider: stats.provider,
+    model: stats.rawModel,
+    modelLabel: stats.model,
+    mode: stats.mode,
+    notice: statusNotice,
+    sessionId: stats.sessionId,
+    busy,
+    turnUsage,
+    sessionUsage: {
+      inputTokens: stats.inputTokens,
+      outputTokens: stats.outputTokens,
+      cacheReadTokens: stats.cacheReadTokens,
+    },
+    context: { tokens: stats.contextTokens, window: stats.contextWindow },
+  });
+  statusPayloadRef.current = statusPayload;
+  const statusText = statusLine.render(statusPayload);
+  const statusFingerprint = [
+    stats.rawModel,
+    stats.sessionId,
+    stats.mode,
+    stats.inputTokens,
+    stats.outputTokens,
+    stats.cacheReadTokens,
+    stats.contextTokens,
+    busy ? 1 : 0,
+    turnUsage.inputTokens,
+    turnUsage.outputTokens,
+    turnUsage.cacheReadTokens ?? 0,
+  ].join('|');
+  useEffect(() => {
+    const payload = statusPayloadRef.current;
+    if (payload) statusLine.update(payload);
+  }, [statusFingerprint, statusLine]);
+
   const scroll = useTranscriptViewport({
     termRows,
     contentBelowRows: contentBelowBase,
@@ -681,6 +767,8 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
     phaseStartRef.current = null;
     pendingThinkingMsRef.current = 0;
     turnTokensRef.current = 0;
+    turnUsageRef.current = emptyUsage();
+    setTurnUsage(turnUsageRef.current);
     liveDeltaRef.current = '';
 
     const handleEvent = (ev: AgentEvent): void => {
@@ -715,6 +803,8 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
           }
           pendingThinkingMsRef.current = 0;
           turnTokensRef.current += ev.usage.outputTokens;
+          turnUsageRef.current = addUsage(turnUsageRef.current, ev.usage);
+          setTurnUsage(turnUsageRef.current);
           liveDeltaRef.current = '';
           // message 事件里的内容才是完整的：丢弃尚未刷新的增量缓冲
           if (flushTimerRef.current) {
@@ -1003,6 +1093,7 @@ export function App({ runtime, initialPrompt, warnings }: AppProps) {
         spinnerFrame={spinnerFrame}
         notice={statusNotice}
         redrawNonce={redrawNonce}
+        statusText={statusText}
       />
     </Box>
   );

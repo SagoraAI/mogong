@@ -153,6 +153,25 @@ const MESSAGES = {
     '↑/↓ select · Enter confirm · Esc cancel · or type /model <model>',
   ],
   'tui.modeSwitched': ['权限模式：{mode}', 'Permission mode: {mode}'],
+  // 状态行（statusLine 内建 HUD）
+  'tui.statusTurnCost': ['本轮 {cost}', 'turn {cost}'],
+  'tui.statusSessionCost': ['累计 {cost}', 'session {cost}'],
+  'tui.statusCacheHit': ['缓存 {pct}%', 'cache {pct}%'],
+  'tui.statusBalance': ['余额 {amount}', 'bal {amount}'],
+  'tui.statusLineBadType': [
+    'statusLine.type 只能是 builtin 或 command，已按 builtin 处理。',
+    'statusLine.type must be "builtin" or "command" — using builtin.',
+  ],
+  'tui.statusLineNoCommand': [
+    'statusLine.type 为 command 但缺少 command，已回退默认状态栏。',
+    'statusLine.type is "command" but no command is set — falling back to the default status bar.',
+  ],
+  'tui.statusLineBadBalance': [
+    'statusLine.balance 缺少 apiUrl，已忽略余额显示。',
+    'statusLine.balance has no apiUrl — balance display disabled.',
+  ],
+  'tui.statusLineCommandFailed': ['状态行命令失败：{error}', 'Status line command failed: {error}'],
+  'tui.statusLineBalanceFailed': ['余额查询失败：{error}', 'Balance request failed: {error}'],
   'tui.historySearchPrefix': ['(反向搜索) ', '(reverse-i-search) '],
   'tui.historySearchNoMatch': ['(无匹配)', '(no matches)'],
   'tui.modelSwitched': [

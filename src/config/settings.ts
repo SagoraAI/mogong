@@ -110,6 +110,38 @@ export interface Settings {
   webSearch?: WebSearchSettings;
   /** 插件索引文件路径或 URL（mogong plugin search/add 用） */
   pluginRegistry?: string;
+  /** 状态行（TUI 底部）渲染方式：内建 HUD 或外部命令 */
+  statusLine?: StatusLineSettings;
+}
+
+/** 内置 HUD 里的账户余额显示（可选）：GET 一个返回 `balance_infos[].{currency,total_balance}` 的接口 */
+export interface StatusLineBalanceSettings {
+  /** 余额接口地址；DeepSeek 为 https://api.deepseek.com/user/balance */
+  apiUrl: string;
+  /** 从哪个环境变量取 API Key；缺省用当前 provider 的 apiKeyEnv */
+  apiKeyEnv?: string;
+  /** 显示哪个币种的余额，缺省 'CNY' */
+  currency?: 'USD' | 'CNY';
+  /** 余额缓存秒数，缺省 300 */
+  cacheSeconds?: number;
+}
+
+/**
+ * 状态行配置，语义对标 Claude Code 的 `statusLine`：
+ * - `type: 'builtin'`（默认）内建 HUD：每轮费用 · 缓存命中 · 上下文占用 · 会话累计（可选余额）
+ * - `type: 'command'` 由外部命令渲染：stdin 收到状态 JSON，stdout 输出状态行文本
+ * 不配置则使用墨工默认状态栏。
+ */
+export interface StatusLineSettings {
+  type?: 'builtin' | 'command';
+  /** type=command 时必填（缺 command 则回落默认状态栏）；经 shell 执行 */
+  command?: string;
+  /** 秒；定时重跑（用于刷新余额等外部数据），缺省 0 = 仅在状态变化时刷新 */
+  refreshInterval?: number;
+  /** 外部命令超时秒数，缺省 3 */
+  timeout?: number;
+  /** type=builtin 时的余额显示（可选） */
+  balance?: StatusLineBalanceSettings;
 }
 
 export const DEFAULT_CONTEXT_WINDOW = 128000;
@@ -213,6 +245,22 @@ export function mergeSettings(base: Settings, next: Settings): Settings {
 
   if (base.env || next.env) {
     out.env = { ...(base.env ?? {}), ...(next.env ?? {}) };
+  }
+
+  // statusLine 逐字段合并（项目配置可只覆盖 type / command / balance 的一部分）
+  if (base.statusLine || next.statusLine) {
+    const statusLine: StatusLineSettings = {
+      ...(base.statusLine ?? {}),
+      ...omitUndefined(next.statusLine ?? {}),
+    };
+    if (base.statusLine?.balance || next.statusLine?.balance) {
+      const balance = {
+        ...base.statusLine?.balance,
+        ...omitUndefined(next.statusLine?.balance ?? {}),
+      } as StatusLineBalanceSettings;
+      if (balance.apiUrl) statusLine.balance = balance;
+    }
+    out.statusLine = statusLine;
   }
 
   return out;

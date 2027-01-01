@@ -1,6 +1,6 @@
 {
   "provider": "deepseek",
-  "model": "deepseek-chat",
+  "model": "deepseek-flash",
   "providers": {
     "deepseek": { "apiKeyEnv": "DEEPSEEK_API_KEY" },
     "kimi": { "apiKeyEnv": "MOONSHOT_API_KEY" },
@@ -31,6 +31,15 @@
     "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] }
   },
   "language": "zh",
+  "statusLine": {
+    "type": "builtin",
+    "balance": {
+      "apiUrl": "https://api.deepseek.com/user/balance",
+      "currency": "CNY",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
+      "cacheSeconds": 300
+    }
+  },
   "webSearch": { "provider": "tavily", "apiKeyEnv": "TAVILY_API_KEY", "maxResults": 5 },
   "pluginRegistry": "https://example.com/mogong-plugins.json",
   "maxTokens": 8192,
